@@ -1,9 +1,8 @@
 //! Plan usage of the AI services signed in on the selected host, for the
-//! status bar and its panel. Every window shares one worker thread, which
-//! reads one host at a time and reports each provider as it answers; the UI
-//! thread only queues a host and takes answers on later ticks. Each host keeps its last answers, so
-//! switching back shows them at once and a failed refresh keeps the numbers it
-//! had, marked stale, rather than blanking them.
+//! status bar and its panel. A worker shared by every window reads one host
+//! at a time, and the UI thread takes its answers on later ticks. Each host
+//! keeps its last answers, so switching back shows them at once and a failed
+//! refresh keeps the numbers it had, marked stale, rather than blanking them.
 
 mod access;
 mod cookies;
@@ -305,8 +304,8 @@ impl Usage {
 
     /// Follows `host` (None hides usage), takes finished answers, and starts
     /// the next read when it is due. Reads start only when `reads` is set,
-    /// whether or not the window has focus, since an unfocused window is
-    /// still on screen. A new config `revision` makes every host due.
+    /// even for unfocused windows. A new config `revision` makes every host
+    /// due.
     /// `granted` lists the providers allowed to make macOS ask. Returns
     /// whether anything shown changed, including the minute the reset
     /// countdowns count from.
