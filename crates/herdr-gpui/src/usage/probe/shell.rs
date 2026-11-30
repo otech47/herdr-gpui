@@ -45,6 +45,43 @@ sys.stdout.write(str(v))' "$@" 2>/dev/null
         sed -n "s/.*\"$herdr_last\"[[:space:]]*:[[:space:]]*\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p" | head -n 1 | tr -d '\n'
     fi
 }
+herdr_xml() {
+    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+herdr_desktop_security() {
+    herdr_uid=$(id -u)
+    herdr_tool=$(command -v security) || return 1
+    launchctl print "gui/$herdr_uid" >/dev/null 2>&1 || return 1
+    herdr_dir=$(mktemp -d "${TMPDIR:-/tmp}/herdr-keychain.XXXXXX") || return 1
+    herdr_label="dev.herdr.keychain.${herdr_dir##*.}"
+    if ! mkfifo -m 600 "$herdr_dir/out"; then
+        rm -rf "$herdr_dir"
+        return 1
+    fi
+    {
+        printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
+        printf '<key>Label</key><string>%s</string>' "$herdr_label"
+        printf '<key>ProgramArguments</key><array><string>%s</string>' "$(herdr_xml "$herdr_tool")"
+        for herdr_arg in "$@"; do printf '<string>%s</string>' "$(herdr_xml "$herdr_arg")"; done
+        printf '</array><key>StandardOutPath</key><string>%s</string>' "$(herdr_xml "$herdr_dir/out")"
+        printf '%s\n' '<key>StandardErrorPath</key><string>/dev/null</string><key>RunAtLoad</key><true/></dict></plist>'
+    } >"$herdr_dir/job.plist"
+    cat "$herdr_dir/out" &
+    herdr_reader=$!
+    ( sleep 10; kill "$herdr_reader" ) >/dev/null 2>&1 &
+    herdr_timer=$!
+    if launchctl bootstrap "gui/$herdr_uid" "$herdr_dir/job.plist" >/dev/null 2>&1; then
+        wait "$herdr_reader"
+        herdr_status=$?
+    else
+        kill "$herdr_reader" 2>/dev/null
+        herdr_status=1
+    fi
+    kill "$herdr_timer" 2>/dev/null
+    launchctl bootout "gui/$herdr_uid/$herdr_label" >/dev/null 2>&1
+    rm -rf "$herdr_dir"
+    return "$herdr_status"
+}
 "#;
 
 /// A `/bin/sh` on a remote host, fed one step at a time over SSH stdin. Each

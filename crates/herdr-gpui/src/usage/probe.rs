@@ -417,6 +417,19 @@ impl<'a> Probe<'a> {
         self.security("find-generic-password", service, account)
     }
 
+    /// Over SSH the login keychain is locked, so read it from the logged-in
+    /// desktop session. Only for items `security` wrote.
+    pub fn desktop_keychain(&mut self, service: &str, account: &str) -> Option<Secret> {
+        let Exec::Remote(shell) = self.exec else {
+            return None;
+        };
+        shell.capture(&format!(
+            "herdr_desktop_security find-generic-password -s {} -a {} -w",
+            quote(service),
+            quote(account)
+        ))
+    }
+
     /// A macOS keychain internet password that another app owns, such as an
     /// editor's sign-in. Reading it makes macOS ask the user, so it is only
     /// read once the user allowed it, and a refusal on this machine is

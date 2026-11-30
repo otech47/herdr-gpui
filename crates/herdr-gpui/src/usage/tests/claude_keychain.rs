@@ -10,6 +10,8 @@ fn mac(user: &str) -> (tempfile::TempDir, Shell) {
     let bin = home.join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
     crate::test_executable::write(bin.join("uname"), "#!/bin/sh\necho Darwin\n", 0o755).unwrap();
+    // No one is logged in at the screen, so no keychain job runs.
+    crate::test_executable::write(bin.join("launchctl"), "#!/bin/sh\nexit 1\n", 0o755).unwrap();
     crate::test_executable::write(
         bin.join("security"),
         concat!(

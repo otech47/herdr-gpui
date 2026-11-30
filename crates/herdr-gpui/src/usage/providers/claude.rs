@@ -2,7 +2,7 @@
 //! on a Mac, else `.credentials.json` in its config directory.
 
 use crate::{
-    Result,
+    Error, Result,
     usage::{
         model::{Account, Kind, Provider, Report, SESSION, Section, WEEK, Window, title_case},
         probe::{HostPath, Probe, Request, Secret},
@@ -39,9 +39,10 @@ impl Service for Claude {
     }
 
     fn fetch(&self, probe: &mut Probe) -> Option<Result<Report>> {
-        let directory = |rest: &str| HostPath::env_or("CLAUDE_CONFIG_DIR", ".claude", rest);
-        let credentials =
-            keychain(probe).or_else(|| probe.file(&directory(".credentials.json")))?;
+        let credentials = match sign_in(probe)? {
+            Ok(credentials) => credentials,
+            Err(error) => return Some(Err(error)),
+        };
         let token = probe.field(&credentials, &["claudeAiOauth", "accessToken"])?;
         let body = match probe.body(request(URL, &token)) {
             Ok(body) => body,
@@ -60,6 +61,33 @@ impl Service for Claude {
         };
         Some(parse(&body, sign_in))
     }
+}
+
+/// The keychain's sign-in, else `.credentials.json` when it belongs to the
+/// account Claude Code says is signed in. A file from another account is an
+/// error.
+pub(crate) fn sign_in(probe: &mut Probe) -> Option<Result<Secret>> {
+    if let Some(credentials) = keychain(probe) {
+        return Some(Ok(credentials));
+    }
+    let active = [
+        HostPath::env_or("CLAUDE_CONFIG_DIR", "", ".claude.json"),
+        HostPath::home(".claude.json"),
+    ]
+    .iter()
+    .find_map(|path| probe.file_text(path, &["oauthAccount", "accountUuid"]));
+    let credentials = probe.file(&HostPath::env_or(
+        "CLAUDE_CONFIG_DIR",
+        ".claude",
+        ".credentials.json",
+    ))?;
+    let owner = probe.text(&credentials, &["claudeAiOauth", "accountUuid"]);
+    if let (Some(active), Some(owner)) = (&active, &owner)
+        && active != owner
+    {
+        return Some(Err(Error::UsageKeychainLocked));
+    }
+    Some(Ok(credentials))
 }
 
 fn request(url: &str, token: &Secret) -> Request {
@@ -86,11 +114,20 @@ pub(crate) fn keychain(probe: &mut Probe) -> Option<Secret> {
         return None;
     }
     let user = probe.env_text("USER");
-    [user.as_deref(), None].into_iter().find_map(|account| {
-        let credentials = probe.keychain(KEYCHAIN, account)?;
+    let signed_in = |probe: &mut Probe, credentials: Secret| {
         probe.field(&credentials, &["claudeAiOauth", "accessToken"])?;
         Some(credentials)
-    })
+    };
+    [user.as_deref(), None]
+        .into_iter()
+        .find_map(|account| {
+            let credentials = probe.keychain(KEYCHAIN, account)?;
+            signed_in(probe, credentials)
+        })
+        .or_else(|| {
+            let credentials = probe.desktop_keychain(KEYCHAIN, user.as_deref()?)?;
+            signed_in(probe, credentials)
+        })
 }
 
 pub(crate) fn parse(body: &str, sign_in: SignIn) -> Result<Report> {

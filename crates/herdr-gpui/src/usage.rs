@@ -489,6 +489,7 @@ impl Hub {
                         let signed_out = matches!(
                             error,
                             crate::Error::UsageRejected
+                                | crate::Error::UsageKeychainLocked
                                 | crate::Error::UsageNotSignedIn
                                 | crate::Error::UsageNoPlan
                         );

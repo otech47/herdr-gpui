@@ -17,6 +17,8 @@ mod browser_cookies;
 mod claude_keychain;
 mod focused_agent;
 mod keychain_access;
+#[cfg(unix)]
+mod keychain_over_ssh;
 mod kimi_cli;
 mod labels;
 mod provider_data;

@@ -391,6 +391,10 @@ pub enum Error {
     UsageHeader(#[source] ureq::http::header::InvalidHeaderValue),
     #[error("Saved sign-in was rejected. Open the agent to sign in again.")]
     UsageRejected,
+    #[error(
+        "This Mac's sign-in is in its Keychain, which can only be read while someone is logged in at its screen."
+    )]
+    UsageKeychainLocked,
     #[error("Saved sign-in has expired. It renews the next time {0} runs.")]
     UsageExpired(&'static str),
     #[error("Usage is rate limited. Retrying later.")]
