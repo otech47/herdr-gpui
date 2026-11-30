@@ -1,8 +1,6 @@
 //! Plan usage of the AI services signed in on the selected host, for the
-//! status bar and its panel. A worker shared by every window reads one host
-//! at a time, and the UI thread takes its answers on later ticks. Each host
-//! keeps its last answers, so switching back shows them at once and a failed
-//! refresh keeps the numbers it had, marked stale, rather than blanking them.
+//! status bar and its panel. Each host keeps its last answers, so a failed
+//! refresh keeps its numbers, marked stale.
 
 mod access;
 mod cookies;
@@ -302,13 +300,9 @@ impl Usage {
         self.sync();
     }
 
-    /// Follows `host` (None hides usage), takes finished answers, and starts
-    /// the next read when it is due. Reads start only when `reads` is set,
-    /// even for unfocused windows. A new config `revision` makes every host
-    /// due.
-    /// `granted` lists the providers allowed to make macOS ask. Returns
-    /// whether anything shown changed, including the minute the reset
-    /// countdowns count from.
+    /// Follows `host` (None hides usage) and starts a read when one is due.
+    /// Reads start only when `reads` is set, even for unfocused windows.
+    /// `granted` lists the providers allowed to make macOS ask.
     pub fn poll(
         &mut self,
         host: Option<Host>,
