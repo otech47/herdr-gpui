@@ -1,7 +1,7 @@
 //! Plan usage of the AI services signed in on the selected host, for the
-//! status bar and its panel. One worker thread reads one host at a time and
-//! reports each provider as it answers; the UI thread only queues a host and
-//! takes answers on later ticks. Each host keeps its last answers, so
+//! status bar and its panel. Every window shares one worker thread, which
+//! reads one host at a time and reports each provider as it answers; the UI
+//! thread only queues a host and takes answers on later ticks. Each host keeps its last answers, so
 //! switching back shows them at once and a failed refresh keeps the numbers it
 //! had, marked stale, rather than blanking them.
 
@@ -34,7 +34,9 @@ use cookies::CookieJar;
 use model::Report;
 use probe::{Consent, Exec, Probe};
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant, SystemTime},
@@ -82,7 +84,7 @@ pub(crate) enum Access {
     Denied,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Entry {
     pub readings: Vec<Reading>,
     /// Why the host itself could not be read, such as SSH failing.
@@ -171,26 +173,52 @@ struct Worker {
     results: mpsc::Receiver<Message>,
 }
 
+/// The answers every window reads from: one worker, and one entry per host,
+/// so windows showing the same host share its reads.
 #[derive(Default)]
-pub(crate) struct Usage {
-    host: Option<Host>,
+struct Hub {
     entries: HashMap<Host, Entry>,
     worker: Option<Worker>,
     busy: Option<Host>,
-    minute: u64,
-    revision: Option<u64>,
     /// Providers just allowed, whose remembered refusals the next read
     /// forgets so macOS asks again.
     retry: HashSet<Provider>,
-    /// Providers denied in a macOS prompt, for the window to take back the
+    /// Providers denied in a macOS prompt, for a window to take back the
     /// saved grant.
     denied: Vec<Provider>,
+    /// Counts changes, so a window copies its host's entry only when it moved.
+    generation: u64,
+}
+
+#[derive(Default)]
+struct Shared(Rc<RefCell<Hub>>);
+
+impl gpui::Global for Shared {}
+
+/// One window's view of the shared answers: the host it shows and a copy
+/// of that host's entry.
+#[derive(Default)]
+pub(crate) struct Usage {
+    host: Option<Host>,
+    hub: Rc<RefCell<Hub>>,
+    shown: Option<Entry>,
+    seen: Option<u64>,
+    minute: u64,
+    revision: Option<u64>,
 }
 
 impl Usage {
+    /// A window's usage, reading from the answers every window shares.
+    pub fn shared(cx: &mut gpui::App) -> Self {
+        Self {
+            hub: cx.default_global::<Shared>().0.clone(),
+            ..Self::default()
+        }
+    }
+
     /// What the status bar shows for the tracked host.
     pub fn current(&self) -> Option<&Entry> {
-        self.entries.get(self.host.as_ref()?)
+        self.shown.as_ref()
     }
 
     /// Shows `providers`, by id, each with a session and a weekly window
@@ -199,7 +227,8 @@ impl Usage {
     pub(crate) fn seed(&mut self, host: Host, providers: &[(&str, f64)]) {
         use model::{Account, Kind, Window};
         self.host = Some(host.clone());
-        self.entries.entry(host).or_default().readings = providers
+        let mut hub = self.hub.borrow_mut();
+        hub.entries.entry(host).or_default().readings = providers
             .iter()
             .filter_map(|&(id, used)| {
                 let provider = registry::find(id)?;
@@ -215,12 +244,15 @@ impl Usage {
                 })
             })
             .collect();
+        hub.generation += 1;
+        drop(hub);
+        self.sync();
     }
 
     /// Whether a window of `agent`'s provider on `host` is used up, by the
     /// last reading that answered.
     pub fn limited(&self, host: &Host, agent: &str) -> bool {
-        self.entries.get(host).is_some_and(|entry| {
+        self.hub.borrow().entries.get(host).is_some_and(|entry| {
             entry
                 .readings
                 .iter()
@@ -232,21 +264,25 @@ impl Usage {
 
     /// Whether the tracked host is being read right now.
     pub fn busy(&self) -> bool {
-        self.host.is_some() && self.busy == self.host
+        self.host.is_some() && self.hub.borrow().busy == self.host
     }
 
     /// The user pressed Allow for `provider`: read the tracked host on the
     /// next poll, even if it was just read, so macOS asks right away.
     pub fn allow(&mut self, provider: Provider, now: Instant) {
-        self.retry.insert(provider);
+        let mut hub = self.hub.borrow_mut();
+        hub.retry.insert(provider);
         if let Some(host) = self.host.clone() {
-            self.entries.entry(host).or_default().due = Some(now);
+            hub.entries.entry(host).or_default().due = Some(now);
+            hub.generation += 1;
         }
+        drop(hub);
+        self.sync();
     }
 
     /// Providers denied since the last call, whose grants should be dropped.
     pub fn take_denied(&mut self) -> Vec<Provider> {
-        std::mem::take(&mut self.denied)
+        std::mem::take(&mut self.hub.borrow_mut().denied)
     }
 
     /// Reads the tracked host on the next poll, unless it was just read.
@@ -254,54 +290,60 @@ impl Usage {
         let Some(host) = self.host.clone() else {
             return;
         };
-        let entry = self.entries.entry(host).or_default();
+        let mut hub = self.hub.borrow_mut();
+        let entry = hub.entries.entry(host).or_default();
         if entry
             .requested
             .is_none_or(|requested| now.duration_since(requested) >= MANUAL_SPACING)
         {
             entry.due = Some(now);
+            hub.generation += 1;
         }
+        drop(hub);
+        self.sync();
     }
 
     /// Follows `host` (None hides usage), takes finished answers, and starts
-    /// the next read when it is due. Reads only start while `active`, so a
-    /// background window costs no requests; a new config `revision` makes
-    /// every host due. `granted` lists the providers allowed to make macOS
-    /// ask. Returns whether anything shown changed, including the minute the
-    /// reset countdowns count from.
+    /// the next read when it is due. Reads start only when `reads` is set,
+    /// whether or not the window has focus, since an unfocused window is
+    /// still on screen. A new config `revision` makes every host due.
+    /// `granted` lists the providers allowed to make macOS ask. Returns
+    /// whether anything shown changed, including the minute the reset
+    /// countdowns count from.
     pub fn poll(
         &mut self,
         host: Option<Host>,
         config: &UsageConfig,
         granted: &HashSet<Provider>,
         revision: u64,
-        active: bool,
+        reads: bool,
         now: Instant,
     ) -> bool {
         let mut changed = self.host != host;
-        self.host = host;
+        if changed {
+            self.host = host;
+            self.seen = None;
+        }
+        let mut hub = self.hub.borrow_mut();
         if self
             .revision
             .replace(revision)
             .is_some_and(|last| last != revision)
         {
-            for entry in self.entries.values_mut() {
+            for entry in hub.entries.values_mut() {
                 entry.due = Some(now);
             }
+            hub.generation += 1;
         }
-        while let Some(worker) = &self.worker {
-            match worker.results.try_recv() {
-                Ok(message) => {
-                    self.apply(message, now);
-                    changed = true;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.worker = None;
-                    self.busy = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-            }
+        hub.drain(now);
+        if reads
+            && hub.busy.is_none()
+            && let Some(host) = self.host.clone()
+        {
+            hub.dispatch(host, config, granted, now);
         }
+        drop(hub);
+        changed |= self.sync();
         let minute = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
@@ -313,35 +355,79 @@ impl Usage {
                 .current()
                 .is_some_and(|entry| !entry.readings.is_empty());
         }
-        if active && self.busy.is_none() {
-            changed |= self.dispatch(config, granted, now);
-        }
         changed
+    }
+
+    /// Copies the tracked host's entry when the shared answers moved, and
+    /// says whether the copy changed.
+    fn sync(&mut self) -> bool {
+        let hub = self.hub.borrow();
+        if self.seen == Some(hub.generation) {
+            return false;
+        }
+        self.seen = Some(hub.generation);
+        let shown = self
+            .host
+            .as_ref()
+            .and_then(|host| hub.entries.get(host))
+            .cloned();
+        drop(hub);
+        let changed = shown != self.shown;
+        self.shown = shown;
+        changed
+    }
+
+    #[cfg(test)]
+    fn begin(&mut self, host: Host, now: Instant) {
+        let shown = self.host.clone();
+        self.hub.borrow_mut().begin(host, shown.as_ref(), now);
+        self.sync();
+    }
+
+    #[cfg(test)]
+    fn apply(&mut self, message: Message, now: Instant) {
+        self.hub.borrow_mut().apply(message, now);
+        self.sync();
+    }
+}
+
+impl Hub {
+    fn drain(&mut self, now: Instant) {
+        while let Some(worker) = &self.worker {
+            match worker.results.try_recv() {
+                Ok(message) => self.apply(message, now),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.worker = None;
+                    self.busy = None;
+                    self.generation += 1;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+            }
+        }
     }
 
     fn dispatch(
         &mut self,
+        host: Host,
         config: &UsageConfig,
         granted: &HashSet<Provider>,
         now: Instant,
-    ) -> bool {
-        let Some(host) = self.host.clone() else {
-            return false;
-        };
+    ) {
         if self
             .entries
             .get(&host)
             .and_then(|entry| entry.due)
             .is_some_and(|due| due > now)
         {
-            return false;
+            return;
         }
         if self.worker.is_none() {
             self.worker = spawn();
         }
         let Some(worker) = &self.worker else {
             self.entries.entry(host).or_default().due = Some(now + ERROR_BACKOFF);
-            return false;
+            self.generation += 1;
+            return;
         };
         let job = Job {
             host: host.clone(),
@@ -352,23 +438,19 @@ impl Usage {
         match worker.requests.try_send(job) {
             Ok(()) => {
                 self.retry.clear();
-                self.begin(host, now);
-                true
+                self.begin(host.clone(), Some(&host), now);
             }
-            Err(mpsc::TrySendError::Full(_)) => false,
-            Err(mpsc::TrySendError::Disconnected(_)) => {
-                self.worker = None;
-                false
-            }
+            Err(mpsc::TrySendError::Full(_)) => {}
+            Err(mpsc::TrySendError::Disconnected(_)) => self.worker = None,
         }
     }
 
-    /// Marks `host` as being read, making room for it in the cache.
-    fn begin(&mut self, host: Host, now: Instant) {
+    /// Marks `host` as being read, making room for it in the cache while
+    /// keeping `shown`.
+    fn begin(&mut self, host: Host, shown: Option<&Host>, now: Instant) {
         if self.entries.len() >= HOST_LIMIT && !self.entries.contains_key(&host) {
-            let shown = self.host.clone();
             self.entries
-                .retain(|kept, _| *kept == host || Some(kept) == shown.as_ref());
+                .retain(|kept, _| *kept == host || Some(kept) == shown);
         }
         let entry = self.entries.entry(host.clone()).or_default();
         entry.requested = Some(now);
@@ -377,9 +459,11 @@ impl Usage {
         // Due again only once this read answers.
         entry.due = Some(now + REFRESH);
         self.busy = Some(host);
+        self.generation += 1;
     }
 
     fn apply(&mut self, message: Message, now: Instant) {
+        self.generation += 1;
         match message {
             Message::Reading(host, provider, report) => {
                 let Some(entry) = self.entries.get_mut(&host) else {

@@ -119,8 +119,8 @@ fn each_host_keeps_its_own_answer_within_a_bound() {
     for index in 0..super::super::HOST_LIMIT * 2 {
         usage.begin(Host::Ssh(format!("host-{index}")), now);
     }
-    usage.busy = None;
-    assert!(usage.entries.len() <= super::super::HOST_LIMIT);
+    usage.hub.borrow_mut().busy = None;
+    assert!(usage.hub.borrow().entries.len() <= super::super::HOST_LIMIT);
     assert!(
         usage.current().is_some(),
         "the shown host survives trimming"
@@ -134,7 +134,14 @@ fn each_host_keeps_its_own_answer_within_a_bound() {
         false,
         now,
     );
-    assert!(usage.entries.values().all(|entry| entry.due == Some(now)));
+    assert!(
+        usage
+            .hub
+            .borrow()
+            .entries
+            .values()
+            .all(|entry| entry.due == Some(now))
+    );
 }
 
 #[test]

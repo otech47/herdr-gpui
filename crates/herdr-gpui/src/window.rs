@@ -545,7 +545,8 @@ impl HerdrWindow {
             &self.config.usage,
             &granted,
             self.config_load_revision,
-            self.active,
+            // Headless tests never read this machine's sign-ins.
+            cfg!(not(test)),
             std::time::Instant::now(),
         );
         // A denied prompt takes the grant back, so a later launch does not
@@ -822,7 +823,7 @@ impl HerdrWindow {
             reviews: Default::default(),
             viewport_width: 0.,
             pr_actions: Default::default(),
-            usage: Default::default(),
+            usage: crate::usage::Usage::shared(cx),
             system_load: Default::default(),
             checkpoints: Default::default(),
             port_forwards: Default::default(),

@@ -23,6 +23,7 @@ mod provider_settings;
 mod refresh;
 #[cfg(unix)]
 mod remote_hosts;
+mod shared_windows;
 mod shown_providers;
 
 fn at(seconds: u64) -> SystemTime {

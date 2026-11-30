@@ -88,7 +88,7 @@ fn allowing_reads_at_once_and_forgets_refusals_once() {
         usage.current().unwrap().due,
         Some(now + Duration::from_secs(1))
     );
-    assert!(usage.retry.contains(&zed));
+    assert!(usage.hub.borrow().retry.contains(&zed));
 }
 
 #[test]
