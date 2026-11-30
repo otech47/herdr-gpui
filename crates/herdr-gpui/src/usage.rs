@@ -300,9 +300,8 @@ impl Usage {
         self.sync();
     }
 
-    /// Follows `host` (None hides usage) and starts a read when one is due,
-    /// if `reads` is set.
-    /// Reads start only when `reads` is set, even for unfocused windows.
+    /// Follows `host`, where None hides usage. Starts a due read only when
+    /// `reads` is set.
     /// `granted` lists the providers allowed to make macOS ask.
     pub fn poll(
         &mut self,
