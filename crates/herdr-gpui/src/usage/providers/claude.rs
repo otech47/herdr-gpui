@@ -12,6 +12,7 @@ use crate::{
 use serde::Deserialize;
 
 pub(crate) const URL: &str = "https://api.anthropic.com/api/oauth/usage";
+pub(crate) const PROFILE: &str = "https://api.anthropic.com/api/oauth/profile";
 pub(crate) const BETA: &str = "oauth-2025-04-20";
 /// The usage endpoint serves Claude Code's OAuth clients.
 pub(crate) const AGENT: &str = "claude-code/2.1.0";
@@ -42,20 +43,38 @@ impl Service for Claude {
         let credentials =
             keychain(probe).or_else(|| probe.file(&directory(".credentials.json")))?;
         let token = probe.field(&credentials, &["claudeAiOauth", "accessToken"])?;
-        let email = [directory(".claude.json"), HostPath::home(".claude.json")]
-            .iter()
-            .find_map(|path| probe.file_text(path, &["oauthAccount", "emailAddress"]));
+        let body = match probe.body(request(URL, &token)) {
+            Ok(body) => body,
+            Err(error) => return Some(Err(error)),
+        };
+        // `.claude.json` names whichever account last signed in on the host,
+        // not necessarily the one this token belongs to.
+        let email = probe
+            .body(request(PROFILE, &token))
+            .ok()
+            .and_then(|profile| profile_email(&profile));
         let sign_in = SignIn {
             plan: probe.text(&credentials, &["claudeAiOauth", "subscriptionType"]),
             tier: probe.text(&credentials, &["claudeAiOauth", "rateLimitTier"]),
             email,
         };
-        let request = Request::get(URL)
-            .bearer(&token)
-            .header("anthropic-beta", BETA)
-            .header("User-Agent", AGENT);
-        Some(probe.body(request).and_then(|body| parse(&body, sign_in)))
+        Some(parse(&body, sign_in))
     }
+}
+
+fn request(url: &str, token: &Secret) -> Request {
+    Request::get(url)
+        .bearer(token)
+        .header("anthropic-beta", BETA)
+        .header("User-Agent", AGENT)
+}
+
+pub(crate) fn profile_email(body: &str) -> Option<String> {
+    let profile: Profile = json(body).ok()?;
+    profile
+        .account?
+        .email
+        .filter(|email| !email.trim().is_empty())
 }
 
 /// Claude Code keeps its sign-in under the user's account name. Asked by
@@ -173,6 +192,16 @@ pub(crate) fn plan(subscription: Option<&str>, tier: Option<&str>) -> Option<Str
         Some(multiple) => format!("{name} {multiple}"),
         None => name,
     })
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    account: Option<ProfileAccount>,
+}
+
+#[derive(Deserialize)]
+struct ProfileAccount {
+    email: Option<String>,
 }
 
 #[derive(Deserialize)]

@@ -491,9 +491,19 @@ impl Hub {
                         if access == Some(Access::Denied) {
                             self.denied.push(provider);
                         }
+                        // The sign-in is gone, or now belongs to another
+                        // account, so its old numbers are not kept.
+                        let signed_out = matches!(
+                            error,
+                            crate::Error::UsageRejected
+                                | crate::Error::UsageNotSignedIn
+                                | crate::Error::UsageNoPlan
+                        );
                         Reading {
                             provider,
-                            report: previous.and_then(|index| entry.readings[index].report.clone()),
+                            report: previous
+                                .filter(|_| !signed_out)
+                                .and_then(|index| entry.readings[index].report.clone()),
                             error: Some(error.to_string()),
                             access,
                         }
