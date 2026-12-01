@@ -6,9 +6,67 @@ use std::{
     hash::Hasher,
     io::{self, Read},
     path::Path,
+    time::{Duration, Instant, SystemTime},
 };
 
 type Fingerprint = Result<u64, io::ErrorKind>;
+
+const FULL_HASH_FALLBACK: Duration = Duration::from_secs(4);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileMeta {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+fn file_meta(path: &Path) -> Result<FileMeta, io::ErrorKind> {
+    let meta = std::fs::metadata(path).map_err(|error| error.kind())?;
+    #[cfg(unix)]
+    let (dev, ino) = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino())
+    };
+    Ok(FileMeta {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        dev,
+        #[cfg(unix)]
+        ino,
+    })
+}
+
+/// Reuses a file's last content hash while its metadata is unchanged, hashing
+/// again periodically to catch edits whose timestamp did not advance.
+#[derive(Default)]
+pub(crate) struct FileSampler {
+    cached: Option<(FileMeta, Fingerprint, Instant)>,
+}
+
+impl FileSampler {
+    pub(crate) fn sample(&mut self, path: &Path, now: Instant) -> Fingerprint {
+        let meta = match file_meta(path) {
+            Ok(meta) => meta,
+            Err(kind) => {
+                self.cached = None;
+                return Err(kind);
+            }
+        };
+        if let Some((prev_meta, prev_fp, at)) = self.cached
+            && prev_meta == meta
+            && now.saturating_duration_since(at) < FULL_HASH_FALLBACK
+        {
+            return prev_fp;
+        }
+        let fp = fingerprint(path);
+        self.cached = Some((meta, fp, now));
+        fp
+    }
+}
 
 pub(crate) fn fingerprint(path: &Path) -> Fingerprint {
     let read = || -> io::Result<u64> {
@@ -111,6 +169,35 @@ mod tests {
         assert_eq!(fingerprint(&path), Err(io::ErrorKind::NotFound));
         std::fs::write(&path, "[terminal]\nsize=14")?;
         assert_eq!(original, fingerprint(&path));
+        Ok(())
+    }
+
+    #[test]
+    fn sampler_detects_same_size_rename_replace_and_rehashes_after_fallback() -> anyhow::Result<()>
+    {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("config.toml");
+        std::fs::write(&path, "[terminal]\nsize=14")?;
+        let mut sampler = FileSampler::default();
+        let start = Instant::now();
+        let first = sampler.sample(&path, start);
+        assert!(first.is_ok());
+        assert_eq!(
+            sampler.sample(&path, start + Duration::from_millis(250)),
+            first
+        );
+
+        let mut replacement = tempfile::NamedTempFile::new_in(directory.path())?;
+        use std::io::Write;
+        replacement.write_all(b"[terminal]\nsize=20")?;
+        replacement.persist(&path)?;
+        let replaced = sampler.sample(&path, start + Duration::from_millis(500));
+        assert_ne!(replaced, first);
+
+        // Even if metadata were untouched, the periodic fallback re-reads content.
+        std::fs::write(&path, "[terminal]\nsize=24")?;
+        let later = sampler.sample(&path, start + FULL_HASH_FALLBACK + Duration::from_secs(1));
+        assert_ne!(later, replaced);
         Ok(())
     }
 }

@@ -38,15 +38,24 @@ impl HerdrWindow {
         let executor = cx.background_executor().clone();
         self.config_watch = Some(cx.spawn(async move |this, cx| {
             let mut watch = crate::config::watch::Watch::default();
+            let mut samplers = [
+                crate::config::watch::FileSampler::default(),
+                crate::config::watch::FileSampler::default(),
+            ];
             let mut pending = None;
             loop {
                 let (path, daemon) = (path.clone(), daemon.clone());
-                let sample = executor
+                let (sample, next_samplers) = executor
                     .spawn(async move {
-                        use crate::config::watch::fingerprint;
-                        [fingerprint(&path), fingerprint(&daemon)]
+                        let now = std::time::Instant::now();
+                        let sample = [
+                            samplers[0].sample(&path, now),
+                            samplers[1].sample(&daemon, now),
+                        ];
+                        (sample, samplers)
                     })
                     .await;
+                samplers = next_samplers;
                 let updated = this.update(cx, |this, cx| {
                     if let Some((sample, revision)) = pending
                         && this.config_load_revision != revision
