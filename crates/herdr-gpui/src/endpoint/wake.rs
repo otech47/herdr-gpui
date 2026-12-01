@@ -178,6 +178,7 @@ impl HerdrWindow {
         for endpoint in &mut self.endpoints {
             endpoint.recovery = endpoint.recovery.max(Some(trigger));
         }
+        self.recover_group_terminals(trigger);
         true
     }
 }

@@ -53,6 +53,8 @@ struct Parked {
     unfocused: bool,
     /// The tab last asked for, and when.
     asked: Option<(String, Instant)>,
+    /// A sleep or network change this connection has not yet recovered from.
+    recovery: Option<crate::endpoint::wake::Trigger>,
 }
 
 impl Parked {
@@ -122,6 +124,35 @@ impl Parked {
             }
             _ => self.pending_resize = Some((self.options, now)),
         }
+    }
+
+    /// Mirrors `Endpoint::recover` for a parked split terminal connection.
+    /// Returns false when the worker holds the inbox lock, to retry next poll.
+    fn recover(&mut self, trigger: crate::endpoint::wake::Trigger) -> bool {
+        let thorough = trigger >= crate::endpoint::wake::Trigger::NetworkRestored;
+        let networked = matches!(
+            self.connection.target,
+            herdr_client::ConnectTarget::Ssh { .. }
+        );
+        if thorough
+            && networked
+            && self.connection.handle.is_some()
+            && !self.live.status.is_connected()
+        {
+            match self.connection.reports_connected() {
+                None => return false,
+                Some(true) => {}
+                Some(false) => {
+                    if let Some(handle) = self.connection.handle.take() {
+                        handle.disconnect();
+                    }
+                }
+            }
+        }
+        if let Some(handle) = &self.connection.handle {
+            handle.check_liveness();
+        }
+        true
     }
 }
 
@@ -290,6 +321,7 @@ impl HerdrWindow {
                         bounds: Bounds::default(),
                         unfocused: false,
                         asked: None,
+                        recovery: None,
                     });
                 }
             }
@@ -334,6 +366,17 @@ impl HerdrWindow {
         }
     }
 
+    /// Schedules wake or network recovery for every parked connection.
+    pub(crate) fn recover_group_terminals(&mut self, trigger: crate::endpoint::wake::Trigger) {
+        let terminals = &mut self.browser.terminals;
+        if trigger >= crate::endpoint::wake::Trigger::NetworkRestored {
+            terminals.retry.clear();
+        }
+        for parked in &mut terminals.parked {
+            parked.recovery = parked.recovery.max(Some(trigger));
+        }
+    }
+
     /// Takes each parked connection's latest projection. Notifications and
     /// sounds reach every client, so only the window's own connection
     /// delivers them. Returns whether a parked group needs a redraw.
@@ -341,6 +384,7 @@ impl HerdrWindow {
         let mut changed = false;
         let now = Instant::now();
         let terminals = &mut self.browser.terminals;
+        let mut redial = Vec::new();
         for parked in &mut terminals.parked {
             if let Some(mut update) = parked.connection.take_update() {
                 update.notifications.clear();
@@ -356,6 +400,18 @@ impl HerdrWindow {
                 parked.live = update;
                 changed = true;
             }
+            if let Some(trigger) = parked.recovery
+                && parked.recover(trigger)
+            {
+                parked.recovery = None;
+                if parked.connection.handle.is_none() {
+                    redial.push(parked.group);
+                }
+            }
+        }
+        for group in redial {
+            terminals.parked.retain(|parked| parked.group != group);
+            changed = true;
         }
         // A connection that went down tries again later rather than on
         // every tick.
@@ -409,6 +465,7 @@ impl HerdrWindow {
             parked.workspace = key.clone();
             parked.unfocused = false;
             parked.asked = None;
+            parked.recovery = None;
             self.browser.terminals.parked.push(parked);
         }
         self.live = self.endpoints[self.selected_endpoint].live.clone();

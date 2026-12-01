@@ -78,6 +78,7 @@ fn parked(
         bounds: Bounds::default(),
         unfocused: false,
         asked: None,
+        recovery: None,
     }
 }
 
@@ -346,3 +347,5 @@ fn leaving_the_workspace_drops_parked_connections(cx: &mut TestAppContext) {
         })
     });
 }
+
+mod wake;

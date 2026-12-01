@@ -21,7 +21,7 @@ mod catalog;
 mod config_reload;
 mod order;
 mod polling;
-mod wake;
+pub(crate) mod wake;
 
 pub(super) use catalog::Catalog;
 pub(super) use wake::WakeClock;
