@@ -50,17 +50,32 @@
     return overText(element, x, y) ? "text" : "default";
   };
 
+  var frame = null;
+  var flush = function () {
+    frame = null;
+    if (!point) return;
+    post(wanted(document.elementFromPoint(point.x, point.y), point.x, point.y));
+  };
+  var schedule = function () {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(flush);
+  };
+
   var options = { capture: true, passive: true };
   window.addEventListener("mousemove", function (event) {
     point = { x: event.clientX, y: event.clientY };
-    post(wanted(event.target, point.x, point.y));
+    schedule();
   }, options);
   window.addEventListener("scroll", function () {
-    if (point) post(wanted(document.elementFromPoint(point.x, point.y), point.x, point.y));
+    if (point) schedule();
   }, options);
   window.addEventListener("mouseout", function (event) {
     if (event.relatedTarget) return;
     point = null;
+    if (frame !== null) {
+      cancelAnimationFrame(frame);
+      frame = null;
+    }
     post("default");
   }, options);
 })();
