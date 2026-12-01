@@ -55,6 +55,9 @@ impl ImageWriter {
     }
 }
 
+/// Frames above this size release their backing allocation once decoded.
+pub(crate) const BUFFER_SHRINK_THRESHOLD: usize = 1024 * 1024;
+
 /// Keep partially read prefixes/payloads across socket timeouts. Restarting
 /// read_exact after a timeout would silently corrupt framing.
 pub(crate) struct FrameReader {
@@ -171,7 +174,11 @@ impl FrameReader {
             return Ok(None);
         }
         let message = decode_payload(&self.bytes[4..])?;
-        self.bytes.clear();
+        if self.bytes.capacity() > BUFFER_SHRINK_THRESHOLD {
+            self.bytes = Vec::new();
+        } else {
+            self.bytes.clear();
+        }
         self.target = 4;
         self.started = None;
         Ok(Some(message))
