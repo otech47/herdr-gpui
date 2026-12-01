@@ -241,8 +241,9 @@ pub(crate) struct HerdrWindow {
     pub(crate) sidebar_spaces_height: Option<f32>,
     pub(crate) sidebar_tabs_view: preferences::TabsView,
     pub(crate) sidebar_tabs_sort: preferences::TabsSort,
-    /// Where each tab sits under the attention sort, settled every frame.
+    /// Where each tab sits under the attention sort, settled on window notifies.
     pub(crate) attention: sidebar::AttentionLedger,
+    pub(crate) attention_dirty: bool,
     pub(crate) sidebar_sections_modified: bool,
     pub(crate) sidebar_preferences: Option<preferences::Preferences>,
     pub(crate) sidebar_modified: bool,
@@ -301,6 +302,7 @@ impl HerdrWindow {
     /// redraws exactly when it did as part of this view.
     pub(crate) fn invalidate_sidebar(cx: &mut Context<Self>) -> Subscription {
         cx.observe_self(|this, cx| {
+            this.attention_dirty = true;
             let indicators = sidebar::Indicators::new(
                 this.settings.shared.as_ref(),
                 matches!(
@@ -850,6 +852,7 @@ impl HerdrWindow {
             sidebar_tabs_view: Default::default(),
             sidebar_tabs_sort: Default::default(),
             attention: Default::default(),
+            attention_dirty: true,
             sidebar_sections_modified: false,
             sidebar_preferences: None,
             sidebar_modified: false,

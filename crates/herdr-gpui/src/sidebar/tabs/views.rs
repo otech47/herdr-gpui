@@ -51,7 +51,7 @@ impl HerdrWindow {
         // An ungrouped attention sort mixes devices, so it has no device order.
         if grouped || !attention {
             let order = self.device_order();
-            listed.sort_by_key(|row| order.iter().position(|&index| index == row.endpoint));
+            listed.sort_by_cached_key(|row| order.iter().position(|&index| index == row.endpoint));
         }
         let members = super::switches::group(&mut listed);
         (listed, members)

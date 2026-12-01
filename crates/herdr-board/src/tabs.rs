@@ -92,7 +92,7 @@ pub fn sort_by_attention(
     grouped: bool,
     rank: impl Fn(&ListedTab<'_>) -> u8,
 ) {
-    listed.sort_by_key(|row| {
+    listed.sort_by_cached_key(|row| {
         let place = ledger.place(sources[row.endpoint].id, &row.tab.tab_id, rank(row));
         (
             grouped.then_some(row.endpoint),
@@ -134,7 +134,7 @@ pub fn waiting_elsewhere<'a>(
                 }),
         );
     }
-    waiting.sort_by_key(|row| {
+    waiting.sort_by_cached_key(|row| {
         Reverse(
             ledger
                 .place(sources[row.endpoint].id, &row.tab.tab_id, 0)

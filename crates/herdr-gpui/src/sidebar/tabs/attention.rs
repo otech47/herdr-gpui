@@ -23,5 +23,6 @@ impl HerdrWindow {
             |index, tab| index == self.selected_endpoint && focused == Some(tab.tab_id.as_str()),
         );
         self.attention = ledger;
+        self.attention_dirty = false;
     }
 }

@@ -115,11 +115,7 @@ impl HerdrWindow {
         let now = std::time::Instant::now();
         let mut sliding = false;
         // A folded device with no rows in the tabs list shrinks to a small line.
-        let tabbed: Vec<usize> = if sidebar_tabs {
-            self.listed_tabs().iter().map(|row| row.endpoint).collect()
-        } else {
-            Vec::new()
-        };
+        let tab_list = sidebar_tabs.then(|| self.tabs_and_switches());
         for endpoint_index in self.device_order() {
             let endpoint = &self.endpoints[endpoint_index];
             if !self.device_visible(&endpoint.id) {
@@ -128,7 +124,10 @@ impl HerdrWindow {
             let selected = endpoint_index == self.selected_endpoint;
             let endpoint_id = endpoint.id.clone();
             if multi {
-                let small = sidebar_tabs && endpoint.collapsed && !tabbed.contains(&endpoint_index);
+                let has_tab = tab_list.as_ref().is_some_and(|(listed, _)| {
+                    listed.iter().any(|row| row.endpoint == endpoint_index)
+                });
+                let small = sidebar_tabs && endpoint.collapsed && !has_tab;
                 spaces = spaces.child(self.host_row(
                     endpoint_index,
                     small,
@@ -484,8 +483,12 @@ impl HerdrWindow {
                     spaces.child(element)
                 };
             }
-            if sidebar_tabs && selected && tabs_open {
-                let listed = self.tab_rows(rows, &row_cx, content_x, cx);
+            if sidebar_tabs
+                && selected
+                && tabs_open
+                && let Some((listed, members)) = &tab_list
+            {
+                let listed = self.tab_rows(rows, &row_cx, content_x, listed, members, cx);
                 tabs = tabs
                     .children(listed.rows)
                     .children(self.session_sidebar_rows(cx));

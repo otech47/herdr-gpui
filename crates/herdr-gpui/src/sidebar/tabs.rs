@@ -46,14 +46,15 @@ impl HerdrWindow {
         rows: &'static dyn RowLayout,
         row_cx: &RowContext<'_>,
         content_x: f32,
+        listed: &[ListedTab<'_>],
+        members: &switches::Members<'_>,
         cx: &mut Context<Self>,
     ) -> TabRows {
-        let (listed, members) = self.tabs_and_switches();
         let names: Vec<String> = listed
             .iter()
             .map(|row| tab_title(row.tab, row.snapshot))
             .collect();
-        let mut elements = self.waiting_rows(rows, row_cx, content_x, &listed, cx);
+        let mut elements = self.waiting_rows(rows, row_cx, content_x, listed, cx);
         let lead = elements.len();
         if listed.is_empty() {
             elements.push(
@@ -96,7 +97,7 @@ impl HerdrWindow {
         };
         let drag = self.tab_row_drag.as_ref().and_then(|drag| {
             let dragged = keys.iter().position(|key| *key == drag.key)?;
-            let among = self.drag_rows(&listed, dragged);
+            let among = self.drag_rows(listed, dragged);
             drag.previewing(keys[among.clone()].iter().map(String::as_str))
                 .then_some((drag, dragged, among))
         });
