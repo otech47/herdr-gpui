@@ -3,6 +3,7 @@
 The watch operation is read-only. It never writes to a worker's terminal,
 signals a worker, or resumes a conversation. Only open can create a tab.
 """
+from contextlib import closing
 import fcntl
 import hashlib
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -72,6 +74,20 @@ def task_title(value):
     return value
 
 
+def neon_title(folder):
+    handoff = clean(document(folder / "otech-title.json").get("title")).strip()
+    if handoff:
+        return handoff
+    db = folder.parent.parent / "conversation_summaries.db"
+    try:
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0)) as conn:
+            row = conn.execute("SELECT title FROM conversation_summaries WHERE conversation_id = ?",
+                               (folder.name,)).fetchone()
+        return clean(row[0]).strip() if row else ""
+    except sqlite3.Error:
+        return ""
+
+
 def native(path, agent):
     if agent == "agy":
         folder = path.parents[2]
@@ -92,7 +108,7 @@ def native(path, agent):
     elif agent == "agy":
         sid = folder.name
         cwd = meta["cwd"]
-        title = clean(document(folder / "otech-title.json").get("title"))
+        title = neon_title(folder)
     elif agent == "kimi":
         directory = path.parents[2]
         sid = directory.name.removeprefix("session_")

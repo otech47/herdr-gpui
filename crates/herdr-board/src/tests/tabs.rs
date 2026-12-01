@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn neon_tabs_show_the_conversation_title_until_explicitly_named() {
+    let mut snapshot = device(
+        &[("w1", "tools")],
+        &[("t1", "w1", "idle")],
+        &[("t1", "agy", "agy")],
+    );
+    snapshot.agents[0].title = Some("Review build times".into());
+    let title = |s: &ClientShellSnapshot| tab_title(&s.tabs[0], s);
+    assert_eq!(title(&snapshot), "Review build times");
+    snapshot.tabs[0].custom_label = true;
+    snapshot.tabs[0].label = "Neon".into();
+    assert_eq!(title(&snapshot), "Review build times");
+    snapshot.tabs[0].label = "Build handoff".into();
+    assert_eq!(title(&snapshot), "Build handoff");
+}
+
+#[test]
 fn a_tab_is_named_by_its_agent_then_its_own_label_then_its_directory() {
     let mut snapshot = device(
         &[("w1", "tools")],

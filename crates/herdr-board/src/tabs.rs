@@ -173,12 +173,25 @@ pub fn tab_agent<'a>(
     snapshot.agents.iter().find(|agent| agent.tab_id == tab_id)
 }
 
-/// What a tab is called in a list: its agent's own terminal title, else the
-/// tab's name when renamed, else the agent, else the shell's directory.
+/// The name shown in the sidebar and on the board.
 pub fn tab_title(tab: &ClientShellTab, snapshot: &ClientShellSnapshot) -> String {
     let agent = tab_agent(snapshot, &tab.tab_id);
     if let Some(title) = agent.and_then(agent_title) {
         return title;
+    }
+    if let Some(neon) = agent.filter(|agent| agent.agent.as_deref() == Some("agy")) {
+        let launcher_label = ["agy", "neon", "antigravity", "antigravity cli"]
+            .iter()
+            .any(|name| tab.label.trim().eq_ignore_ascii_case(name));
+        if (!tab.custom_label || launcher_label)
+            && let Some(title) = neon
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            return title.to_owned();
+        }
     }
     if tab.custom_label {
         return tab.label.clone();

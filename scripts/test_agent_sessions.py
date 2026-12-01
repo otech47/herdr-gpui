@@ -1,7 +1,9 @@
+from contextlib import closing
 import importlib.util
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -120,6 +122,14 @@ class SessionsTest(unittest.TestCase):
         row = next(r for r in sessions.catalog(self.home) if r["agent"] == "agy")
         self.assertEqual(row["title"], "Check Neon")
         self.assertIn("agy --conversation " + SID, sessions.resume_command(row))
+        db = neon.parent.parent / "conversation_summaries.db"
+        self.assertFalse(db.exists())
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT)")
+            conn.execute("INSERT INTO conversation_summaries VALUES (?, ?)", (SID, "Native title"))
+        self.assertEqual(sessions.neon_title(neon), "Native title")
+        (neon / "otech-title.json").write_text(json.dumps({"title": "Handoff title"}))
+        self.assertEqual(sessions.neon_title(neon), "Handoff title")
 
     def test_watch_never_mutates_herdr_or_signals_worker(self):
         self.job()
