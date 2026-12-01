@@ -37,7 +37,7 @@ fn event(kind: Kind) -> SemanticNotification {
 
 #[test]
 fn bridge_moves_bounded_notifications_and_reload_once() {
-    let bridge = ConnectionBridge::new(ConnectTarget::Socket("/unused-sound.sock".into()));
+    let mut bridge = ConnectionBridge::new(ConnectTarget::Socket("/unused-sound.sock".into()));
     {
         let mut state = bridge.inbox.lock().unwrap();
         state.status = crate::state::ConnectionStatus::Connected;

@@ -284,7 +284,7 @@ fn notifications_move_once_are_bounded_and_fenced_by_replacement() {
 #[test]
 fn clipboard_writes_move_out_of_the_mailbox_exactly_once() {
     use herdr_client::protocol::ServerMessage;
-    let bridge = bridge();
+    let mut bridge = bridge();
     bridge
         .inbox
         .lock()
@@ -399,7 +399,7 @@ fn detach_and_reconnect_fence_old_inboxes() {
 
 #[test]
 fn dialog_result_moves_out_once_without_losing_pending_registration() {
-    let bridge = bridge();
+    let mut bridge = bridge();
     bridge.inbox.lock().unwrap().dialog_response = Some(("list".into(), None));
     assert!(matches!(
         bridge.take_update().unwrap().dialog_response,
@@ -424,3 +424,5 @@ fn dialog_result_moves_out_once_without_losing_pending_registration() {
         Some((id, None)) if id == "list"
     ));
 }
+
+mod poison;

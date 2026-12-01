@@ -77,8 +77,16 @@ impl Release {
         if self.drained.load(Ordering::Acquire) {
             return true;
         }
-        let Ok(mut state) = self.inbox.try_lock() else {
-            return false;
+        let mut state = match self.inbox.try_lock() {
+            Ok(state) => state,
+            Err(std::sync::TryLockError::WouldBlock) => return false,
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                if let ReleasePhase::Deferred(handle) = &self.phase {
+                    handle.disconnect();
+                    self.phase = ReleasePhase::Disconnecting;
+                }
+                return false;
+            }
         };
         if let ReleasePhase::Deferred(handle) = &self.phase {
             // Queue and register under the same lock, but never wait for that lock
@@ -278,6 +286,7 @@ impl Endpoint {
 
     fn poll(&mut self, now: Instant) -> Redraw {
         let mut changed = Redraw::None;
+        let had_handle = self.connection.handle.is_some();
         if let Some(mut state) = self.connection.take_update() {
             changed = if self.live.only_surface_changed(&state) {
                 Redraw::Terminal
@@ -319,11 +328,12 @@ impl Endpoint {
             self.live = state;
             self.sync_live();
         }
-        if self
-            .connection
-            .handle
-            .as_ref()
-            .is_some_and(ClientHandle::is_disconnected)
+        if (had_handle && self.connection.handle.is_none())
+            || self
+                .connection
+                .handle
+                .as_ref()
+                .is_some_and(ClientHandle::is_disconnected)
         {
             self.connection.handle = None;
             // A host that refused for a reason only the user can fix is not

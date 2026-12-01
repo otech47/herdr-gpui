@@ -9,9 +9,29 @@ use herdr_client::{
     protocol::{ClientHostAppearance, ClientHostColor, ClientPaneInputEvent},
 };
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, TryLockError,
     atomic::{AtomicBool, Ordering},
 };
+
+struct ReaderGuard<E> {
+    events: Option<E>,
+    handle: Option<ClientHandle>,
+    drained: Arc<AtomicBool>,
+}
+
+impl<E> Drop for ReaderGuard<E> {
+    fn drop(&mut self) {
+        // Drop the receiver before marking drained so the transport sees shutdown first.
+        drop(self.events.take());
+        if std::thread::panicking()
+            && let Some(handle) = self.handle.take()
+        {
+            handle.disconnect();
+        }
+        self.drained.store(true, Ordering::Release);
+        tracing::debug!("Connection bridge event reader drained");
+    }
+}
 
 pub(crate) struct ConnectionBridge {
     pub target: ConnectTarget,
@@ -193,6 +213,7 @@ impl ConnectionBridge {
             })
             .map_err(crate::Error::from)
             .and_then(|client| {
+                let reader_handle = client.handle.clone();
                 self.handle = Some(client.handle);
                 let inbox = self.inbox.clone();
                 let drained = self.drained.clone();
@@ -201,35 +222,54 @@ impl ConnectionBridge {
                 let scrollback = self.scrollback.clone();
                 // Drain ordered events even while GPUI is busy; retain only coherent state.
                 spawn(Box::new(move || {
-                    while let Ok(event) = client.events.recv() {
+                    let guard = ReaderGuard {
+                        events: Some(client.events),
+                        handle: Some(reader_handle.clone()),
+                        drained,
+                    };
+                    while let Some(Ok(event)) = guard.events.as_ref().map(|events| events.recv()) {
                         match &event {
                             ClientEvent::Connected(_) => tracing::debug!("Connection bridge connected"),
                             ClientEvent::Disconnected { .. } => tracing::debug!(category = "transport_disconnected", "Connection bridge disconnected"),
                             _ => {}
                         }
-                        let event = match integrations.lock() {
-                            Ok(mut integrations) => integrations.apply(event),
-                            Err(_) => Some(event),
+                        let Ok(mut integrations) = integrations.lock() else {
+                            reader_handle.disconnect();
+                            break;
                         };
-                        let event = event.and_then(|event| match scrollback.lock() {
-                            Ok(mut scrollback) => scrollback.apply(event),
-                            Err(_) => Some(event),
-                        });
-                        let event = event.and_then(|event| match links.lock() {
-                            Ok(mut links) => links.apply(event),
-                            Err(_) => Some(event),
-                        });
-                        if let Ok(mut state) = inbox.lock() {
-                            match event {
-                                Some(event) => state.apply(event),
-                                // A link answer changes nothing the live state
-                                // holds, but the window polls only when it is dirty.
-                                None => state.dirty = true,
+                        let event = integrations.apply(event);
+                        drop(integrations);
+                        let event = match event {
+                            Some(event) => {
+                                let Ok(mut scrollback) = scrollback.lock() else {
+                                    reader_handle.disconnect();
+                                    break;
+                                };
+                                scrollback.apply(event)
                             }
+                            None => None,
+                        };
+                        let event = match event {
+                            Some(event) => {
+                                let Ok(mut links) = links.lock() else {
+                                    reader_handle.disconnect();
+                                    break;
+                                };
+                                links.apply(event)
+                            }
+                            None => None,
+                        };
+                        let Ok(mut state) = inbox.lock() else {
+                            reader_handle.disconnect();
+                            break;
+                        };
+                        match event {
+                            Some(event) => state.apply(event),
+                            // A link answer changes nothing the live state
+                            // holds, but the window polls only when it is dirty.
+                            None => state.dirty = true,
                         }
                     }
-                    drained.store(true, Ordering::Release);
-                    tracing::debug!("Connection bridge event reader drained");
                 }))
                 .map_err(crate::Error::from)
             });
@@ -251,51 +291,96 @@ impl ConnectionBridge {
         }
     }
 
+    fn is_poisoned(&self) -> bool {
+        self.inbox.is_poisoned()
+            || self.integrations.is_poisoned()
+            || self.links.is_poisoned()
+            || self.scrollback.is_poisoned()
+    }
+
+    fn recover_poisoned(&mut self) -> LiveState {
+        tracing::warn!(
+            category = "bridge_poisoned",
+            "Connection bridge state lock poisoned; resetting connection"
+        );
+        self.reset(ConnectionStatus::Disconnected, false);
+        let reason = "Connection state reset after internal error".to_owned();
+        if let Ok(mut state) = self.inbox.lock() {
+            state.error = Some(reason);
+            state.dirty = false;
+            return state.clone();
+        }
+        let mut state = LiveState::default();
+        state.status = ConnectionStatus::Disconnected;
+        state.error = Some(reason);
+        state.dirty = false;
+        state
+    }
+
     /// Cheap enough to call every display frame: never blocks the UI thread.
     pub fn has_update(&self) -> bool {
-        self.inbox.try_lock().is_ok_and(|state| state.dirty)
+        self.is_poisoned() || self.inbox.try_lock().is_ok_and(|state| state.dirty)
     }
 
     /// Whether the worker has reported this link up, which the window learns
     /// only when it next takes an update. Never blocks: `None` while the event
     /// reader holds the inbox, when the answer is not yet known.
     pub fn reports_connected(&self) -> Option<bool> {
+        if self.is_poisoned() {
+            return Some(false);
+        }
         self.inbox
             .try_lock()
             .ok()
             .map(|state| state.status.is_connected())
     }
 
-    pub fn take_update(&self) -> Option<LiveState> {
-        let mut state = self.inbox.try_lock().ok()?;
-        if !state.dirty {
-            return None;
+    pub fn take_update(&mut self) -> Option<LiveState> {
+        if self.is_poisoned() {
+            return Some(self.recover_poisoned());
         }
-        state.dirty = false;
-        // Deliver the single response once rather than cloning a potentially large
-        // checkout list into every subsequent surface update.
-        let response = state
-            .dialog_response
-            .as_mut()
-            .and_then(|(_, result)| result.take());
-        let notifications = std::mem::take(&mut state.notifications);
-        let notifications_lost = std::mem::take(&mut state.notifications_lost);
-        let sounds = std::mem::take(&mut state.sound_events);
-        let reload_sound = std::mem::take(&mut state.reload_sound);
-        let clipboard_writes = std::mem::take(&mut state.clipboard_writes);
-        let bells = std::mem::take(&mut state.bells);
-        let mut update = state.clone();
-        update.settings_reload = false;
-        update.notifications = notifications;
-        update.notifications_lost = notifications_lost;
-        update.sound_events = sounds;
-        update.reload_sound = reload_sound;
-        update.clipboard_writes = clipboard_writes;
-        update.bells = bells;
-        if let Some((_, result)) = &mut update.dialog_response {
-            *result = response;
+        let mut poisoned = false;
+        let update = match self.inbox.try_lock() {
+            Ok(mut state) => {
+                if !state.dirty {
+                    return None;
+                }
+                state.dirty = false;
+                // Deliver the single response once rather than cloning a potentially large
+                // checkout list into every subsequent surface update.
+                let response = state
+                    .dialog_response
+                    .as_mut()
+                    .and_then(|(_, result)| result.take());
+                let notifications = std::mem::take(&mut state.notifications);
+                let notifications_lost = std::mem::take(&mut state.notifications_lost);
+                let sounds = std::mem::take(&mut state.sound_events);
+                let reload_sound = std::mem::take(&mut state.reload_sound);
+                let clipboard_writes = std::mem::take(&mut state.clipboard_writes);
+                let bells = std::mem::take(&mut state.bells);
+                let mut update = state.clone();
+                update.settings_reload = false;
+                update.notifications = notifications;
+                update.notifications_lost = notifications_lost;
+                update.sound_events = sounds;
+                update.reload_sound = reload_sound;
+                update.clipboard_writes = clipboard_writes;
+                update.bells = bells;
+                if let Some((_, result)) = &mut update.dialog_response {
+                    *result = response;
+                }
+                Some(update)
+            }
+            Err(TryLockError::WouldBlock) => None,
+            Err(TryLockError::Poisoned(_)) => {
+                poisoned = true;
+                None
+            }
+        };
+        if poisoned {
+            return Some(self.recover_poisoned());
         }
-        Some(update)
+        update
     }
 
     /// Drain only when the background settings loader can accept a reload.
