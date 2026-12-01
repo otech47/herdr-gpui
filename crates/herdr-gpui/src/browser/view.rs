@@ -145,7 +145,13 @@ impl HerdrWindow {
             .collect()
     }
 
-    pub(super) fn forget_browser_tabs(&mut self, mut gone: impl FnMut(TabId) -> bool) {
+    pub(super) fn forget_browser_tabs(
+        &mut self,
+        mut gone: impl FnMut(TabId) -> bool,
+        cx: &mut App,
+    ) {
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let _ = cx;
         #[cfg(any(target_os = "macos", windows))]
         {
             self.browser.frozen.retain(|id, _| !gone(*id));
@@ -172,7 +178,7 @@ impl HerdrWindow {
             }
         }
         #[cfg(any(target_os = "macos", windows))]
-        self.browser.pages.retain(|id| !gone(id));
+        self.browser.pages.retain(|id| !gone(id), cx);
         self.browser.failed.retain(|id, _| !gone(*id));
         #[cfg(any(target_os = "macos", windows))]
         let annotated: Vec<TabId> = self
@@ -284,7 +290,7 @@ impl HerdrWindow {
                 )
                 .collect();
             if !gone.is_empty() {
-                self.forget_browser_tabs(|id| gone.contains(&id));
+                self.forget_browser_tabs(|id| gone.contains(&id), cx);
                 cx.notify();
             }
         }

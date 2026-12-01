@@ -89,6 +89,21 @@ fn report(sender: &SyncSender<Event>, event: Event) {
     }
 }
 
+// WKWebView's drag hit test ignores isHidden and unregisterDraggedTypes,
+// so park hidden pages off-screen without resizing them.
+#[cfg(target_os = "macos")]
+const PARKED_ORIGIN: objc2_core_foundation::CGPoint =
+    objc2_core_foundation::CGPoint::new(-100_000., -100_000.);
+
+fn hide_page(page: &mut WebView) {
+    page.hide();
+    #[cfg(target_os = "macos")]
+    {
+        use wry::WebViewExtMacOS as _;
+        page.raw().webview().setFrameOrigin(PARKED_ORIGIN);
+    }
+}
+
 /// Pages leave only for web addresses and the preview scheme. Anything
 /// else, such as `file:` or an application's custom scheme, stays unopened
 /// rather than reaching the OS.
@@ -153,6 +168,7 @@ impl Pages {
             Location::Web { .. } | Location::Review { .. } | Location::AgentSession { .. } => None,
         };
         let builder = wry::WebViewBuilder::new()
+            .with_visible(false)
             .with_url(location.page_url())
             .with_asynchronous_custom_protocol(
                 PREVIEW_SCHEME.into(),
@@ -194,8 +210,7 @@ impl Pages {
         // Window has an inherent `window_handle` of its own.
         let handle = HasWindowHandle::window_handle(window)?;
         let view = builder.build_as_child(&handle)?;
-        // A hidden page keeps its frame over the terminal and still takes
-        // files dropped there, so no page accepts drops.
+        // Pages never accept dropped files.
         #[cfg(target_os = "macos")]
         {
             use wry::WebViewExtMacOS as _;
@@ -204,7 +219,7 @@ impl Pages {
         let page = cx.new(|cx| {
             let mut page = WebView::new(view, window, cx);
             // A new page appears only when the window presents it.
-            page.hide();
+            hide_page(&mut page);
             page
         });
         self.pages.insert(id, page);
@@ -224,7 +239,7 @@ impl Pages {
         }
         for id in self.shown.iter().filter(|id| !ids.contains(id)) {
             if let Some(page) = self.pages.get(id) {
-                page.update(cx, |page, _| page.hide());
+                page.update(cx, |page, _| hide_page(page));
             }
         }
         for id in ids.iter().filter(|id| !self.shown.contains(id)) {
@@ -235,19 +250,20 @@ impl Pages {
         self.shown = ids;
     }
 
-    pub(crate) fn close(&mut self, id: TabId) {
+    pub(crate) fn close(&mut self, id: TabId, cx: &mut App) {
         self.shown.retain(|shown| *shown != id);
         self.cursors.remove(&id);
-        // Dropping the entity hides the view; the platform releases it with
-        // the last handle.
-        self.pages.remove(&id);
+        // Hide and park before drop because a paint listener can hold the last handle until next frame.
+        if let Some(page) = self.pages.remove(&id) {
+            page.update(cx, |page, _| hide_page(page));
+        }
     }
 
     /// Drops the pages of tabs the app no longer has.
-    pub(crate) fn retain(&mut self, mut live: impl FnMut(TabId) -> bool) {
+    pub(crate) fn retain(&mut self, mut live: impl FnMut(TabId) -> bool, cx: &mut App) {
         let gone: Vec<_> = self.pages.keys().copied().filter(|id| !live(*id)).collect();
         for id in gone {
-            self.close(id);
+            self.close(id, cx);
         }
     }
 

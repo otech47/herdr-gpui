@@ -656,7 +656,7 @@ impl HerdrWindow {
             }
         }
         crate::browser::Store::update(cx, |store| store.close(id));
-        self.forget_browser_tabs(|tab| tab == id);
+        self.forget_browser_tabs(|tab| tab == id, cx);
         cx.notify();
     }
 
