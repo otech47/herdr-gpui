@@ -63,31 +63,49 @@ impl Service for Claude {
     }
 }
 
-/// The keychain's sign-in, else `.credentials.json` when it belongs to the
-/// account Claude Code says is signed in. A file from another account is an
-/// error.
+/// The sign-in of the account Claude Code says is signed in. Agents started
+/// outside the desktop session use `.credentials.json`, so the keychain can
+/// hold an older account, and the file can too. Neither matching is an error.
 pub(crate) fn sign_in(probe: &mut Probe) -> Option<Result<Secret>> {
-    if let Some(credentials) = keychain(probe) {
-        return Some(Ok(credentials));
-    }
     let active = [
         HostPath::env_or("CLAUDE_CONFIG_DIR", "", ".claude.json"),
         HostPath::home(".claude.json"),
     ]
     .iter()
     .find_map(|path| probe.file_text(path, &["oauthAccount", "accountUuid"]));
-    let credentials = probe.file(&HostPath::env_or(
-        "CLAUDE_CONFIG_DIR",
-        ".claude",
-        ".credentials.json",
-    ))?;
-    let owner = probe.text(&credentials, &["claudeAiOauth", "accountUuid"]);
-    if let (Some(active), Some(owner)) = (&active, &owner)
-        && active != owner
-    {
-        return Some(Err(Error::UsageKeychainLocked));
+    let Some(active) = active else {
+        return keychain(probe)
+            .or_else(|| probe.file(&credentials_file()))
+            .map(Ok);
+    };
+    let mut found = false;
+    for source in [Source::Keychain, Source::File, Source::Desktop] {
+        let credentials = match source {
+            Source::Keychain => keychain(probe),
+            Source::File => probe.file(&credentials_file()),
+            Source::Desktop => desktop_keychain(probe),
+        };
+        let Some(credentials) = credentials else {
+            continue;
+        };
+        found = true;
+        let owner = probe.text(&credentials, &["claudeAiOauth", "accountUuid"]);
+        if owner.is_none_or(|owner| owner == active) {
+            return Some(Ok(credentials));
+        }
     }
-    Some(Ok(credentials))
+    found.then_some(Err(Error::UsageKeychainLocked))
+}
+
+enum Source {
+    Keychain,
+    File,
+    /// Last, since it starts a job on the host.
+    Desktop,
+}
+
+fn credentials_file() -> HostPath {
+    HostPath::env_or("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json")
 }
 
 fn request(url: &str, token: &Secret) -> Request {
@@ -114,20 +132,26 @@ pub(crate) fn keychain(probe: &mut Probe) -> Option<Secret> {
         return None;
     }
     let user = probe.env_text("USER");
-    let signed_in = |probe: &mut Probe, credentials: Secret| {
-        probe.field(&credentials, &["claudeAiOauth", "accessToken"])?;
-        Some(credentials)
-    };
-    [user.as_deref(), None]
-        .into_iter()
-        .find_map(|account| {
-            let credentials = probe.keychain(KEYCHAIN, account)?;
-            signed_in(probe, credentials)
-        })
-        .or_else(|| {
-            let credentials = probe.desktop_keychain(KEYCHAIN, user.as_deref()?)?;
-            signed_in(probe, credentials)
-        })
+    [user.as_deref(), None].into_iter().find_map(|account| {
+        let credentials = probe.keychain(KEYCHAIN, account)?;
+        signed_in(probe, credentials)
+    })
+}
+
+/// Over SSH a Mac's login keychain is locked, so this reads it in the
+/// session logged in at its screen.
+fn desktop_keychain(probe: &mut Probe) -> Option<Secret> {
+    if !probe.is_macos() {
+        return None;
+    }
+    let user = probe.env_text("USER")?;
+    let credentials = probe.desktop_keychain(KEYCHAIN, &user)?;
+    signed_in(probe, credentials)
+}
+
+fn signed_in(probe: &mut Probe, credentials: Secret) -> Option<Secret> {
+    probe.field(&credentials, &["claudeAiOauth", "accessToken"])?;
+    Some(credentials)
 }
 
 pub(crate) fn parse(body: &str, sign_in: SignIn) -> Result<Report> {

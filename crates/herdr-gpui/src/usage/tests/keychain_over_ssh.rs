@@ -1,16 +1,16 @@
 use super::*;
 use crate::usage::{probe::Shell, providers::claude};
 
-/// A Mac reached over SSH, where the login keychain is locked and only a job
-/// in the desktop session, when someone is logged in at the screen, reads
-/// the keychain item of `active`, the account Claude Code says is signed in.
-/// `.credentials.json` holds `file_owner`'s sign-in.
+/// A Mac reached over SSH, where Claude Code says `active` is signed in. The
+/// login keychain is locked, and a job in the desktop session, when someone
+/// is logged in at the screen, reads `keychain_owner`'s item. The
+/// credentials file holds `file_owner`'s sign-in.
 struct Mac {
     root: tempfile::TempDir,
 }
 
 impl Mac {
-    fn new(desktop: bool, active: &str, file_owner: &str) -> Self {
+    fn new(keychain_owner: Option<&str>, active: &str, file_owner: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
         let bin = home.join(".local/bin");
@@ -25,7 +25,8 @@ impl Mac {
         script(
             "security",
             format!(
-                "[ -n \"$HERDR_DESKTOP\" ] || exit 36\nprintf '%s' '{{\"claudeAiOauth\":{{\"accessToken\":\"t\",\"accountUuid\":\"{active}\"}}}}'\n"
+                "[ -n \"$HERDR_DESKTOP\" ] || exit 36\nprintf '%s' '{{\"claudeAiOauth\":{{\"accessToken\":\"t\",\"accountUuid\":\"{}\"}}}}'\n",
+                keychain_owner.unwrap_or_default()
             ),
         );
         script(
@@ -38,7 +39,11 @@ impl Mac {
                     "    HERDR_DESKTOP=1 \"$HOME/.local/bin/security\" >\"$out\" & ;;\n",
                     "esac\n",
                 ),
-                if desktop { "exit 0" } else { "exit 1" }
+                if keychain_owner.is_some() {
+                    "exit 0"
+                } else {
+                    "exit 1"
+                }
             ),
         );
         std::fs::write(
@@ -89,7 +94,7 @@ impl Mac {
 
 #[test]
 fn a_locked_keychain_is_read_in_the_desktop_session() {
-    let mac = Mac::new(true, "active", "other");
+    let mac = Mac::new(Some("active"), "active", "other");
     assert_eq!(mac.signed_in().unwrap().as_deref(), Some("active"));
     assert_eq!(
         std::fs::read_dir(mac.root.path().join("tmp"))
@@ -101,13 +106,21 @@ fn a_locked_keychain_is_read_in_the_desktop_session() {
 }
 
 #[test]
-fn a_credentials_file_of_another_account_is_not_shown() {
-    let mac = Mac::new(false, "active", "other");
+fn a_keychain_item_of_an_older_account_is_passed_over() {
+    let mac = Mac::new(Some("older"), "active", "active");
+    assert_eq!(mac.signed_in().unwrap().as_deref(), Some("active"));
+}
+
+#[test]
+fn no_sign_in_of_the_signed_in_account_is_an_error() {
+    let mac = Mac::new(Some("older"), "active", "other");
+    assert!(matches!(mac.signed_in(), Err(Error::UsageKeychainLocked)));
+    let mac = Mac::new(None, "active", "other");
     assert!(matches!(mac.signed_in(), Err(Error::UsageKeychainLocked)));
 }
 
 #[test]
 fn a_credentials_file_of_the_signed_in_account_is_read() {
-    let mac = Mac::new(false, "active", "active");
+    let mac = Mac::new(None, "active", "active");
     assert_eq!(mac.signed_in().unwrap().as_deref(), Some("active"));
 }
