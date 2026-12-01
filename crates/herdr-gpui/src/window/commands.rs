@@ -129,8 +129,8 @@ impl HerdrWindow {
     }
 
     pub(crate) fn fence_focus_change(&mut self, focus: Option<OwnedNavigationTarget>) {
-        self.kept_space.asked();
         if !self.live.supports_surface {
+            self.kept_space.asked();
             return;
         }
         if let (Some(handle), Some(snapshot)) = (
@@ -151,6 +151,12 @@ impl HerdrWindow {
                     (String::new(), true)
                 }
             };
+            if failed {
+                self.kept_space.asked();
+            } else {
+                self.kept_space
+                    .asked_fenced(snapshot.boot_id.clone(), request.clone());
+            }
             state.activation = Some(state::SurfaceActivation {
                 request,
                 boot: snapshot.boot_id.clone(),
@@ -170,6 +176,8 @@ impl HerdrWindow {
                         Duration::from_secs(5)
                     },
             );
+        } else {
+            self.kept_space.asked();
         }
     }
 
