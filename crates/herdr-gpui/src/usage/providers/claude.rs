@@ -63,7 +63,7 @@ impl Service for Claude {
     }
 }
 
-/// The sign-in of the account Claude Code says is signed in. Agents started
+/// Picks the stored sign-in of the account `.claude.json` names. Agents started
 /// outside the desktop session use `.credentials.json`, so the keychain can
 /// hold an older account, and the file can too. Neither matching is an error.
 pub(crate) fn sign_in(probe: &mut Probe) -> Option<Result<Secret>> {
