@@ -9,6 +9,7 @@ use herdr_client::protocol::ClientShellSnapshot;
 use std::sync::Arc;
 
 mod args;
+mod busy;
 mod devices;
 mod http;
 mod hub;

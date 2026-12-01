@@ -19,6 +19,7 @@ use std::{
 const HEAD_LIMIT: usize = 8 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+const BUSY_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 /// Streams and long polls each hold a thread, so their number is bounded.
 const CONNECTION_LIMIT: usize = 64;
 const DEFAULT_WAIT: Duration = Duration::from_secs(25);
@@ -65,24 +66,49 @@ pub(crate) fn listen(port: u16) -> Result<TcpListener> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(Error::Listen)
 }
 
+struct OpenGuard(Arc<AtomicUsize>);
+
+impl Drop for OpenGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 pub(crate) fn serve(listener: &TcpListener, hub: &Arc<Hub>) {
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let Ok(stream) = stream else {
             continue;
         };
-        let (hub, open) = (hub.clone(), open.clone());
-        let busy = open.fetch_add(1, Ordering::AcqRel) >= CONNECTION_LIMIT;
-        thread::spawn(move || {
-            // A client that goes away mid-answer is not an error worth a line.
-            let _ = if busy {
-                refuse(&stream, Refusal::Busy)
-            } else {
-                answer(&stream, &hub)
-            };
-            open.fetch_sub(1, Ordering::AcqRel);
+        dispatch(stream, hub, &open, CONNECTION_LIMIT, |job| {
+            thread::Builder::new()
+                .name("herdr-board-http".into())
+                .spawn(job)
+                .map(|_| ())
         });
     }
+}
+
+pub(crate) fn dispatch(
+    stream: TcpStream,
+    hub: &Arc<Hub>,
+    open: &Arc<AtomicUsize>,
+    limit: usize,
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>,
+) {
+    if open.fetch_add(1, Ordering::AcqRel) >= limit {
+        open.fetch_sub(1, Ordering::AcqRel);
+        let _ = stream.set_write_timeout(Some(BUSY_WRITE_TIMEOUT));
+        let _ = refuse(&stream, Refusal::Busy);
+        return;
+    }
+    let hub = hub.clone();
+    let guard = OpenGuard(open.clone());
+    let _ = spawn(Box::new(move || {
+        let _guard = guard;
+        // A client that goes away mid-answer is not an error worth a line.
+        let _ = answer(&stream, &hub);
+    }));
 }
 
 fn answer(mut stream: &TcpStream, hub: &Hub) -> io::Result<()> {
