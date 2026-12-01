@@ -564,6 +564,10 @@ impl HerdrWindow {
     }
 
     /// CPU and memory are sampled for every enabled host.
+    fn release_monitors(&mut self) {
+        self.system_load.release();
+    }
+
     fn update_system_load(&mut self, hosts: &[crate::usage::Host]) -> bool {
         if !self.config.show_system_load {
             return self.system_load.poll(Vec::new());
@@ -829,7 +833,7 @@ impl HerdrWindow {
             viewport_width: 0.,
             pr_actions: Default::default(),
             usage: crate::usage::Usage::shared(cx),
-            system_load: Default::default(),
+            system_load: crate::system_load::SystemLoad::shared(cx),
             checkpoints: Default::default(),
             port_forwards: Default::default(),
             listening_ports: Default::default(),
@@ -905,10 +909,15 @@ impl HerdrWindow {
                 cx.notify();
             }),
         };
+        cx.on_release(|this, _| {
+            this.release_monitors();
+        })
+        .detach();
         // Quitting need not drop this window, so its SSH children (port
         // forwards and listening-port tunnels) are killed here rather than
         // left forwarding after the app is gone.
         cx.on_app_quit(|this, _| {
+            this.release_monitors();
             this.port_forwards.stop_all();
             this.tunnels.close_all();
             async {}

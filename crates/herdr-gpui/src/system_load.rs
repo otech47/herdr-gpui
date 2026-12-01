@@ -19,7 +19,9 @@ use crate::{
 pub(crate) use render::{compact, tooltip};
 use sample::{Memory, Os, Sample, Ticks};
 use std::{
-    collections::{HashMap, VecDeque},
+    cell::RefCell,
+    collections::{BTreeMap, HashMap, VecDeque},
+    rc::Rc,
     sync::{Arc, Condvar, Mutex, PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
@@ -203,7 +205,7 @@ fn run(host: &Host, stop: &Stop, results: &mpsc::SyncSender<Result<Sample>>) {
 }
 
 /// One host's samples: the latest, and recent CPU usage for a sparkline.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Reading {
     latest: Option<Sample>,
     /// Recent CPU usage, oldest first.
@@ -252,49 +254,173 @@ impl Reading {
     }
 }
 
-#[derive(Default)]
 struct Monitor {
     /// None once its thread could not start or has ended.
     worker: Option<Worker>,
-    reading: Reading,
+    reading: Arc<Reading>,
+    revision: u64,
 }
 
-/// Every sampled host's reading, keyed by host.
-#[derive(Default)]
-pub(crate) struct SystemLoad {
+type Spawner = Box<dyn Fn(Host) -> Option<Worker>>;
+
+struct Hub {
+    next_watcher: u64,
+    interests: BTreeMap<u64, Vec<Host>>,
     monitors: HashMap<Host, Monitor>,
+    spawner: Spawner,
 }
 
-impl SystemLoad {
-    pub fn get(&self, host: &Host) -> Option<&Reading> {
-        self.monitors.get(host).map(|monitor| &monitor.reading)
+impl Default for Hub {
+    fn default() -> Self {
+        Self::with_spawner(spawn)
+    }
+}
+
+impl Hub {
+    fn with_spawner(spawner: impl Fn(Host) -> Option<Worker> + 'static) -> Self {
+        Self {
+            next_watcher: 0,
+            interests: BTreeMap::new(),
+            monitors: HashMap::new(),
+            spawner: Box::new(spawner),
+        }
     }
 
-    /// Samples exactly `hosts` (at most [`HOST_LIMIT`]): starts workers for
-    /// new ones, stops and forgets the rest, and takes finished samples.
-    /// Returns whether anything shown changed.
-    pub fn poll(&mut self, hosts: impl IntoIterator<Item = Host>) -> bool {
-        let wanted: Vec<Host> = hosts.into_iter().take(HOST_LIMIT).collect();
-        let before = self.monitors.len();
+    fn allocate_watcher(&mut self) -> u64 {
+        self.next_watcher += 1;
+        self.next_watcher
+    }
+
+    fn reconcile_workers(&mut self) {
+        let mut wanted: Vec<Host> = Vec::new();
+        for hosts in self.interests.values() {
+            for host in hosts {
+                if wanted.len() == HOST_LIMIT {
+                    break;
+                }
+                if !wanted.contains(host) {
+                    wanted.push(host.clone());
+                }
+            }
+            if wanted.len() == HOST_LIMIT {
+                break;
+            }
+        }
         self.monitors.retain(|host, _| wanted.contains(host));
-        let mut changed = self.monitors.len() != before;
         for host in wanted {
             self.monitors
                 .entry(host)
                 .or_insert_with_key(|host| Monitor {
-                    worker: spawn(host.clone()),
-                    reading: Reading::default(),
+                    worker: (self.spawner)(host.clone()),
+                    reading: Arc::new(Reading::default()),
+                    revision: 0,
                 });
         }
+    }
+
+    fn drain_workers(&mut self) {
         for monitor in self.monitors.values_mut() {
             while let Some(worker) = &monitor.worker {
                 match worker.results.try_recv() {
                     Ok(result) => {
-                        monitor.reading.apply(result);
-                        changed = true;
+                        Arc::make_mut(&mut monitor.reading).apply(result);
+                        monitor.revision += 1;
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared(Rc<RefCell<Hub>>);
+
+impl gpui::Global for Shared {}
+
+/// One window's view of the app-shared host load monitors, keyed by host.
+pub(crate) struct SystemLoad {
+    hub: Rc<RefCell<Hub>>,
+    watcher: u64,
+    shown: HashMap<Host, (u64, Arc<Reading>)>,
+}
+
+impl Default for SystemLoad {
+    fn default() -> Self {
+        Self::from_hub(Rc::new(RefCell::new(Hub::default())))
+    }
+}
+
+impl Drop for SystemLoad {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+impl SystemLoad {
+    fn from_hub(hub: Rc<RefCell<Hub>>) -> Self {
+        let watcher = hub.borrow_mut().allocate_watcher();
+        Self {
+            hub,
+            watcher,
+            shown: HashMap::new(),
+        }
+    }
+
+    /// A window's handle to the host load workers shared across all windows.
+    pub fn shared(cx: &mut gpui::App) -> Self {
+        Self::from_hub(cx.default_global::<Shared>().0.clone())
+    }
+
+    /// Drops this window's interest in every host; workers with no remaining
+    /// watchers stop immediately.
+    pub(crate) fn release(&mut self) {
+        self.shown.clear();
+        if let Ok(mut hub) = self.hub.try_borrow_mut()
+            && hub.interests.remove(&self.watcher).is_some()
+        {
+            hub.reconcile_workers();
+        }
+    }
+
+    pub fn get(&self, host: &Host) -> Option<&Reading> {
+        self.shown.get(host).map(|(_, reading)| reading.as_ref())
+    }
+
+    /// Samples exactly `hosts` (at most [`HOST_LIMIT`]): shares one worker per
+    /// host across windows, stops workers once no window watches them, and
+    /// takes finished samples. Returns whether anything this window shows changed.
+    pub fn poll(&mut self, hosts: impl IntoIterator<Item = Host>) -> bool {
+        let mut wanted: Vec<Host> = Vec::new();
+        for host in hosts {
+            if wanted.len() == HOST_LIMIT {
+                break;
+            }
+            if !wanted.contains(&host) {
+                wanted.push(host);
+            }
+        }
+        let mut hub = self.hub.borrow_mut();
+        if wanted.is_empty() {
+            hub.interests.remove(&self.watcher);
+        } else {
+            hub.interests.insert(self.watcher, wanted.clone());
+        }
+        hub.reconcile_workers();
+        hub.drain_workers();
+        let before = self.shown.len();
+        self.shown.retain(|host, _| wanted.contains(host));
+        let mut changed = self.shown.len() != before;
+        for host in wanted {
+            if let Some(monitor) = hub.monitors.get(&host) {
+                let seen = self.shown.get(&host).map(|(rev, _)| *rev);
+                if seen != Some(monitor.revision) {
+                    if seen.is_some() || monitor.revision > 0 {
+                        changed = true;
+                    }
+                    self.shown
+                        .insert(host, (monitor.revision, monitor.reading.clone()));
                 }
             }
         }
@@ -316,12 +442,21 @@ impl SystemLoad {
             cores: None,
             load: None,
         }));
-        self.monitors.insert(
-            host,
+        let reading = Arc::new(reading);
+        let mut hub = self.hub.borrow_mut();
+        let revision = hub
+            .monitors
+            .get(&host)
+            .map_or(1, |monitor| monitor.revision + 1);
+        hub.monitors.insert(
+            host.clone(),
             Monitor {
                 worker: None,
-                reading,
+                reading: reading.clone(),
+                revision,
             },
         );
+        drop(hub);
+        self.shown.insert(host, (revision, reading));
     }
 }
