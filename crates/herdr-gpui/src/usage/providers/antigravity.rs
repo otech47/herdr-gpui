@@ -27,7 +27,9 @@ use std::time::Duration;
 /// Runs `$1` in a private empty directory and removes it afterwards.
 const REPORT_SCRIPT: &str = r#"d=$(mktemp -d) || exit 1
 cd "$d" || exit 1
-"$1" -p /usage --output-format json --print-timeout 90s
+# With stdin on /dev/null a signed-out agy waits a minute for a browser
+# sign-in; on an empty pipe it fails at once.
+printf '' | "$1" -p /usage --output-format json --print-timeout 90s
 s=$?
 cd / && rmdir "$d" 2>/dev/null
 exit $s"#;

@@ -11,6 +11,8 @@ use crate::Error;
 use std::time::{Duration, Instant, SystemTime};
 
 mod account_switch;
+#[cfg(unix)]
+mod antigravity_stdin;
 mod bar_windows;
 mod browser_cookies;
 #[cfg(unix)]
