@@ -577,6 +577,8 @@ impl HerdrWindow {
         self.local_error = None;
         self.marked.clear();
         self.last_queued_options = None;
+        self.pending_resize = None;
+        self.stale_reassert_armed = false;
         self.sent_focus = None;
         self.wheel = WheelAccumulator::default();
         self.activation_deadline = (self.selected_endpoint != 0 && !endpoint.detached)

@@ -283,12 +283,18 @@ impl Render for HerdrWindow {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if this.menu.page.is_none() {
+                        this.note_local_input();
+                    }
                     this.terminal_mouse_down(event, window, cx);
                 }),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if this.menu.page.is_none() {
+                        this.note_local_input();
+                    }
                     if this.terminal_mouse_down(event, window, cx) {
                         return;
                     }
@@ -300,6 +306,9 @@ impl Render for HerdrWindow {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if this.menu.page.is_none() {
+                        this.note_local_input();
+                    }
                     if this.scrollbar_mouse_down(event, cx)
                         || this.split_mouse_down(event, cx)
                         || this.terminal_mouse_down(event, window, cx)

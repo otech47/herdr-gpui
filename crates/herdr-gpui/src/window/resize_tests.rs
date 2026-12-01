@@ -103,20 +103,22 @@ fn resize_reasks_when_the_daemon_frame_is_a_different_size(cx: &mut gpui::TestAp
             graphics: Default::default(),
         }));
         let start = std::time::Instant::now();
+        view.resize_at(start + super::lifecycle::RESIZE_REASSERT + super::lifecycle::RESIZE_SETTLE);
+        assert!(
+            view.local_error.is_none(),
+            "an idle window does not reassert a frame sized for another client"
+        );
+        view.pending_resize = Some((queued, start));
+        view.note_local_input();
         view.resize_at(start + super::lifecycle::RESIZE_SETTLE);
         assert!(
             view.local_error.is_none(),
-            "a disagreeing frame still settles before a send"
+            "a recent resize still waits out the retry interval before reasserting"
         );
         view.resize_at(start + super::lifecycle::RESIZE_REASSERT);
         assert!(
-            view.local_error.is_none(),
-            "a frame of another size is not re-claimed before it has been answered"
-        );
-        view.resize_at(start + super::lifecycle::RESIZE_REASSERT + super::lifecycle::RESIZE_SETTLE);
-        assert!(
             view.local_error.is_some(),
-            "a frame of another size asks for the size again"
+            "local input reclaims a disagreeing frame once the retry interval elapses"
         );
     });
 }

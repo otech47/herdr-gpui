@@ -21,6 +21,14 @@ pub(crate) const RESIZE_REASSERT: Duration = Duration::from_secs(1);
 const BELL_PREVIEW_DELAY: Duration = Duration::from_secs(3);
 
 impl HerdrWindow {
+    /// Arms a geometry reassert when this window receives keyboard or mouse
+    /// input while its frame is sized for another client.
+    pub(crate) fn note_local_input(&mut self) {
+        if self.live.surface.is_some() && !self.surface_matches_options() {
+            self.stale_reassert_armed = true;
+        }
+    }
+
     pub(crate) fn resize(&mut self) {
         self.resize_at(Instant::now());
     }
@@ -33,16 +41,21 @@ impl HerdrWindow {
             return;
         }
         // Another client (a CLI, or another window) can resize the tab the
-        // window shows. The window's own options still hold, so the early
-        // return below would leave a frame that no longer matches them: ask
-        // for the size again whenever the daemon's frame disagrees.
+        // window shows. Real size changes always go out, while a stale frame
+        // is re-claimed only after this window receives local keyboard or
+        // mouse input, so two idle clients on one tab do not fight over it.
         let stale = self.live.surface.is_some() && !self.surface_matches_options();
         let changed = self.last_queued_options != Some(self.options);
-        if self.last_queued_options == Some(self.options) && !stale {
+        if !changed && !stale {
             self.pending_resize = None;
+            self.stale_reassert_armed = false;
             return;
         }
-        // The first geometry goes out at once; later changes wait to settle.
+        if !changed && !self.stale_reassert_armed {
+            return;
+        }
+        // The first geometry goes out at once; later size changes wait to
+        // settle, and retries of a stale reassert wait out the retry interval.
         if self.last_queued_options.is_some() {
             match self.pending_resize {
                 Some((options, since)) if options == self.options => {
@@ -55,10 +68,11 @@ impl HerdrWindow {
                         return;
                     }
                 }
-                _ => {
+                _ if changed => {
                     self.pending_resize = Some((self.options, now));
                     return;
                 }
+                _ => {}
             }
         }
         if let (Some(handle), Some(snapshot)) = (
@@ -69,6 +83,7 @@ impl HerdrWindow {
                 Ok(()) => {
                     self.last_queued_options = Some(self.options);
                     self.pending_resize = Some((self.options, now));
+                    self.stale_reassert_armed = false;
                     // The daemon sizes a tab for the client that last
                     // focused, selected or interacted with it. A resize
                     // alone does not claim it back from another client (a

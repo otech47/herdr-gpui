@@ -99,7 +99,11 @@ impl HerdrWindow {
         cx: &mut Context<Self>,
     ) {
         self.shift_taps.cancel();
-        if self.menu.page.is_some() || !self.input_ready() {
+        if self.menu.page.is_some() {
+            return;
+        }
+        self.note_local_input();
+        if !self.input_ready() {
             return;
         }
         let (Some(handle), Some(snapshot), Some(surface)) = (
@@ -134,6 +138,7 @@ impl HerdrWindow {
         if self.copy_mode_active() || self.active_session_tab(cx).is_some() {
             return;
         }
+        self.note_local_input();
         // GPUI has no text-only Linux clipboard API. Preserve its native
         // ordinary paste (which needs no helper executable); explicit Ctrl-V
         // image acquisition still uses the bounded background reader.
@@ -163,6 +168,7 @@ impl HerdrWindow {
         if self.find_focused(window, cx) {
             return;
         }
+        self.note_local_input();
         // Copy mode owns the keyboard: its keys run and nothing else is typed.
         if self.copy_mode_active() {
             self.copy_mode_key(event, cx);

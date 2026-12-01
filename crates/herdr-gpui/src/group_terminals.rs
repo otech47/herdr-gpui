@@ -459,6 +459,7 @@ impl HerdrWindow {
             &mut parked.last_queued_options,
         );
         std::mem::swap(&mut self.pending_resize, &mut parked.pending_resize);
+        self.stale_reassert_armed = false;
         std::mem::swap(&mut self.bounds, &mut parked.bounds);
         if let Some(old) = old {
             parked.group = old;

@@ -128,6 +128,9 @@ pub(crate) struct HerdrWindow {
     pub(crate) options: ConnectOptions,
     pub(crate) last_queued_options: Option<ConnectOptions>,
     pub(crate) pending_resize: Option<(ConnectOptions, std::time::Instant)>,
+    /// Set by local keyboard or mouse input while the displayed surface does
+    /// not match `options`, so idle windows never ping-pong geometry.
+    pub(crate) stale_reassert_armed: bool,
     pub(crate) active: bool,
     pub(crate) sent_focus: Option<bool>,
     pub(crate) bounds: Bounds<Pixels>,
@@ -779,6 +782,7 @@ impl HerdrWindow {
             options: ConnectOptions::default(),
             last_queued_options: None,
             pending_resize: None,
+            stale_reassert_armed: false,
             active: window.is_window_active(),
             sent_focus: None,
             bounds: Bounds::default(),

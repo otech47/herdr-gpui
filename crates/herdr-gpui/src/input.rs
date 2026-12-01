@@ -76,6 +76,7 @@ impl EntityInputHandler for HerdrWindow {
         if self.active_session_tab(cx).is_some() {
             return;
         }
+        self.note_local_input();
         if self.copy_mode_active() {
             self.copy_mode_text(text, cx);
             return;
