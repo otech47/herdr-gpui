@@ -18,7 +18,9 @@ use herdr_client::{ConnectTarget, shell_quote};
 pub(crate) use render::tooltip;
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
     sync::{Arc, Mutex, PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
@@ -235,7 +237,7 @@ fn run(
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reading {
     panes: Panes,
     reports: Reports,
@@ -245,6 +247,16 @@ struct Reading {
 }
 
 impl Reading {
+    fn unchanged(&self, pass: &Pass) -> bool {
+        self.error.is_none()
+            && self.panes == pass.panes
+            && self.reports.len() <= REPORT_PANES
+            && pass.asked.iter().all(|pane| {
+                let found = pass.reports.get(pane).filter(|found| !found.is_empty());
+                self.reports.get(pane) == found
+            })
+    }
+
     /// Whether anything shown changed.
     fn apply(&mut self, result: Result<Pass>) -> bool {
         match result {
@@ -285,58 +297,223 @@ impl Reading {
     }
 }
 
-#[derive(Default)]
 struct Monitor {
     /// None once its thread could not start or has ended.
     worker: Option<Worker>,
     viewed: Viewed,
-    reading: Reading,
+    reading: Arc<Reading>,
+    revision: u64,
+}
+
+type Spawner = Box<dyn Fn(Source, Viewed) -> Option<Worker>>;
+
+struct Hub {
+    next_watcher: u64,
+    interests: BTreeMap<u64, Vec<Source>>,
+    /// The daemon and on-screen panes each open window currently displays.
+    viewed: BTreeMap<u64, (Source, Vec<String>)>,
+    monitors: HashMap<Source, Monitor>,
+    spawner: Spawner,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::with_spawner(spawn)
+    }
+}
+
+impl Hub {
+    fn with_spawner(spawner: impl Fn(Source, Viewed) -> Option<Worker> + 'static) -> Self {
+        Self {
+            next_watcher: 0,
+            interests: BTreeMap::new(),
+            viewed: BTreeMap::new(),
+            monitors: HashMap::new(),
+            spawner: Box::new(spawner),
+        }
+    }
+
+    fn allocate_watcher(&mut self) -> u64 {
+        self.next_watcher += 1;
+        self.next_watcher
+    }
+
+    fn union_viewed(&self, source: &Source) -> Vec<String> {
+        let mut panes = Vec::new();
+        for (watched_source, window_panes) in self.viewed.values() {
+            if watched_source == source {
+                for pane in window_panes {
+                    if !panes.contains(pane) {
+                        panes.push(pane.clone());
+                    }
+                }
+            }
+        }
+        panes
+    }
+
+    fn sync_all_viewed(&self) {
+        for (source, monitor) in &self.monitors {
+            let panes = self.union_viewed(source);
+            let mut current = monitor
+                .viewed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if *current != panes {
+                *current = panes;
+            }
+        }
+    }
+
+    fn reconcile_workers(&mut self) {
+        let mut wanted: Vec<Source> = Vec::new();
+        for sources in self.interests.values() {
+            for source in sources {
+                if wanted.len() == SOURCE_LIMIT {
+                    break;
+                }
+                if !wanted.contains(source) {
+                    wanted.push(source.clone());
+                }
+            }
+            if wanted.len() == SOURCE_LIMIT {
+                break;
+            }
+        }
+        self.monitors.retain(|source, _| wanted.contains(source));
+        for source in wanted {
+            if !self.monitors.contains_key(&source) {
+                let viewed = Arc::new(Mutex::new(self.union_viewed(&source)));
+                let worker = (self.spawner)(source.clone(), viewed.clone());
+                self.monitors.insert(
+                    source,
+                    Monitor {
+                        worker,
+                        viewed,
+                        reading: Arc::new(Reading::default()),
+                        revision: 0,
+                    },
+                );
+            }
+        }
+    }
+
+    fn drain_workers(&mut self) {
+        for monitor in self.monitors.values_mut() {
+            while let Some(worker) = &monitor.worker {
+                match worker.results.try_recv() {
+                    Ok(result) => {
+                        if let Ok(ref pass) = result
+                            && monitor.reading.unchanged(pass)
+                        {
+                            continue;
+                        }
+                        if Arc::make_mut(&mut monitor.reading).apply(result) {
+                            monitor.revision += 1;
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+                }
+            }
+        }
+    }
 }
 
 #[derive(Default)]
+struct Shared(Rc<RefCell<Hub>>);
+
+impl gpui::Global for Shared {}
+
+/// One window's view of the app-shared agent model readers, keyed by daemon.
 pub(crate) struct AgentModels {
-    monitors: HashMap<Source, Monitor>,
+    hub: Rc<RefCell<Hub>>,
+    watcher: u64,
+    shown: HashMap<Source, (u64, Arc<Reading>)>,
+}
+
+impl Default for AgentModels {
+    fn default() -> Self {
+        Self::from_hub(Rc::new(RefCell::new(Hub::default())))
+    }
+}
+
+impl Drop for AgentModels {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl AgentModels {
+    fn from_hub(hub: Rc<RefCell<Hub>>) -> Self {
+        let watcher = hub.borrow_mut().allocate_watcher();
+        Self {
+            hub,
+            watcher,
+            shown: HashMap::new(),
+        }
+    }
+
+    /// A window's handle to the agent model readers shared across all windows.
+    pub fn shared(cx: &mut gpui::App) -> Self {
+        Self::from_hub(cx.default_global::<Shared>().0.clone())
+    }
+
+    /// Drops this window's watched daemons and on-screen panes; workers with
+    /// no remaining watchers stop immediately.
+    pub(crate) fn release(&mut self) {
+        self.shown.clear();
+        if let Ok(mut hub) = self.hub.try_borrow_mut() {
+            let dropped_interest = hub.interests.remove(&self.watcher).is_some();
+            let dropped_viewed = hub.viewed.remove(&self.watcher).is_some();
+            if dropped_interest {
+                hub.reconcile_workers();
+            }
+            if dropped_viewed {
+                hub.sync_all_viewed();
+            }
+        }
+    }
+
     /// What the agent in `pane` of the daemon behind `target` runs on; None
     /// before the first answer or when its transcript names no model.
     pub fn get(&self, target: &ConnectTarget, pane: &str) -> Option<&Model> {
         let source = Source::of(target)?;
-        self.monitors.get(&source)?.reading.panes.get(pane)
+        self.shown.get(&source)?.1.panes.get(pane)
     }
 
     /// The pages the agent in `pane` of the daemon behind `target` linked,
     /// newest first; empty until the pane has been on screen.
     pub fn reports(&self, target: &ConnectTarget, pane: &str) -> &[Report] {
         Source::of(target)
-            .and_then(|source| self.monitors.get(&source)?.reading.reports.get(pane))
+            .and_then(|source| self.shown.get(&source)?.1.reports.get(pane))
             .map_or(&[], Vec::as_slice)
     }
 
-    /// Has the reports of the agents in `panes` of the daemon behind
-    /// `target` read, and those of no other daemon.
+    /// Records the on-screen panes this window shows on `target`. Each shared
+    /// daemon worker reads the union of every open window's on-screen panes.
     pub fn view(&mut self, target: &ConnectTarget, panes: &[String]) {
-        let viewed = Source::of(target);
-        for (source, monitor) in &self.monitors {
-            let panes = if viewed.as_ref() == Some(source) {
-                panes
-            } else {
-                &[]
-            };
-            let mut current = monitor
-                .viewed
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if current.as_slice() != panes {
-                *current = panes.to_vec();
+        let desired = Source::of(target)
+            .filter(|_| !panes.is_empty())
+            .map(|source| (source, panes.to_vec()));
+        let mut hub = self.hub.borrow_mut();
+        if hub.viewed.get(&self.watcher) == desired.as_ref() {
+            return;
+        }
+        match desired {
+            Some(entry) => {
+                hub.viewed.insert(self.watcher, entry);
+            }
+            None => {
+                hub.viewed.remove(&self.watcher);
             }
         }
+        hub.sync_all_viewed();
     }
 
-    /// Reads exactly `sources` (at most [`SOURCE_LIMIT`]): starts workers for
-    /// new ones, stops and forgets the rest, and takes finished answers.
-    /// Returns whether anything shown changed.
+    /// Reads exactly `sources` (at most [`SOURCE_LIMIT`]): shares one worker
+    /// per daemon across windows, stops workers once no window watches them,
+    /// and takes finished answers. Returns whether anything this window shows changed.
     pub fn poll(&mut self, sources: impl IntoIterator<Item = Source>) -> bool {
         let mut wanted: Vec<Source> = Vec::new();
         for source in sources {
@@ -347,29 +524,32 @@ impl AgentModels {
                 wanted.push(source);
             }
         }
+        let mut hub = self.hub.borrow_mut();
+        if wanted.is_empty() {
+            hub.interests.remove(&self.watcher);
+        } else {
+            hub.interests.insert(self.watcher, wanted.clone());
+        }
+        hub.reconcile_workers();
+        hub.drain_workers();
         let mut changed = false;
-        self.monitors.retain(|source, monitor| {
+        self.shown.retain(|source, (_, reading)| {
             let keep = wanted.contains(source);
-            let shown = !monitor.reading.panes.is_empty() || !monitor.reading.reports.is_empty();
+            let shown = !reading.panes.is_empty() || !reading.reports.is_empty();
             changed |= shown && !keep;
             keep
         });
         for source in wanted {
-            self.monitors.entry(source).or_insert_with_key(|source| {
-                let viewed = Viewed::default();
-                Monitor {
-                    worker: spawn(source.clone(), viewed.clone()),
-                    viewed,
-                    reading: Reading::default(),
-                }
-            });
-        }
-        for monitor in self.monitors.values_mut() {
-            while let Some(worker) = &monitor.worker {
-                match worker.results.try_recv() {
-                    Ok(result) => changed |= monitor.reading.apply(result),
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+            if let Some(monitor) = hub.monitors.get(&source) {
+                let seen = self.shown.get(&source).map(|(rev, _)| *rev);
+                if seen != Some(monitor.revision) {
+                    let has_data =
+                        !monitor.reading.panes.is_empty() || !monitor.reading.reports.is_empty();
+                    if seen.is_some() || has_data {
+                        changed = true;
+                    }
+                    self.shown
+                        .insert(source, (monitor.revision, monitor.reading.clone()));
                 }
             }
         }
@@ -378,25 +558,35 @@ impl AgentModels {
 
     #[cfg(test)]
     pub(crate) fn seed(&mut self, source: Source, panes: Panes, reports: Reports) {
-        let reading = Reading {
+        let reading = Arc::new(Reading {
             panes,
             reports,
             error: None,
-        };
-        self.monitors.insert(
-            source,
+        });
+        let mut hub = self.hub.borrow_mut();
+        let revision = hub
+            .monitors
+            .get(&source)
+            .map_or(1, |monitor| monitor.revision + 1);
+        let viewed = Arc::new(Mutex::new(hub.union_viewed(&source)));
+        hub.monitors.insert(
+            source.clone(),
             Monitor {
                 worker: None,
-                viewed: Viewed::default(),
-                reading,
+                viewed,
+                reading: reading.clone(),
+                revision,
             },
         );
+        drop(hub);
+        self.shown.insert(source, (revision, reading));
     }
 
     /// The panes whose reports are read on the daemon behind `target`.
     #[cfg(test)]
     pub(crate) fn viewed(&self, target: &ConnectTarget) -> Option<Vec<String>> {
-        let monitor = self.monitors.get(&Source::of(target)?)?;
+        let hub = self.hub.borrow();
+        let monitor = hub.monitors.get(&Source::of(target)?)?;
         let viewed = monitor.viewed.lock().ok()?;
         Some(viewed.clone())
     }

@@ -164,3 +164,5 @@ fn panes_are_looked_up_on_their_own_daemon_and_forgotten_when_dropped() {
     assert!(models.poll(Vec::new()));
     assert_eq!(models.get(&ConnectTarget::Local, "w1:p1"), None);
 }
+
+mod shared;

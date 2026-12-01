@@ -568,6 +568,7 @@ impl HerdrWindow {
         self.system_load.release();
         self.listening_ports.release();
         self.monitoring.release();
+        self.agent_models.release();
     }
 
     fn update_system_load(&mut self, hosts: &[crate::usage::Host]) -> bool {
@@ -840,7 +841,7 @@ impl HerdrWindow {
             port_forwards: Default::default(),
             listening_ports: crate::listening_ports::ListeningPorts::shared(cx),
             monitoring: crate::monitoring::Monitoring::shared(cx),
-            agent_models: Default::default(),
+            agent_models: crate::agent_models::AgentModels::shared(cx),
             tunnels: Default::default(),
             install_warning_shown: false,
             version_notice_shown: false,
