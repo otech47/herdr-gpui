@@ -132,18 +132,24 @@ impl HerdrWindow {
         } else {
             self.presentation.resume();
         }
-        // Activation is timed from the snapshot it needs. An endpoint that is
-        // down or still handshaking is retried in place, never given up for Local.
-        // The handle stops before the disconnect state reaches the inbox, so
-        // `live` can still hold the lost connection's snapshot for a poll; the
-        // outage is recorded as soon as the stop is seen.
-        if (self.live.snapshot.is_none() || endpoint.outage().is_some())
+        let now = Instant::now();
+        let waiting_for_release = self
+            .pending_releases
+            .iter()
+            .any(|release| release.waiting(now));
+        // Activation is timed from the snapshot it needs and starts after
+        // pending releases finish (up to each release's wait cap). An endpoint
+        // that is down or still handshaking is retried in place, never given up
+        // for Local. The handle stops before the disconnect state reaches the
+        // inbox, so `live` can still hold the lost connection's snapshot for a
+        // poll; the outage is recorded as soon as the stop is seen.
+        if (self.live.snapshot.is_none() || endpoint.outage().is_some() || waiting_for_release)
             && let Some(deadline) = &mut self.activation_deadline
         {
-            *deadline = Instant::now() + ACTIVATION_TIMEOUT;
+            *deadline = now + ACTIVATION_TIMEOUT;
         }
         self.pending_releases
-            .retain_mut(|release| !release.resolved());
+            .retain_mut(|release| !release.resolved(now));
         if !endpoint.initial_surface
             && self.pending_releases.is_empty()
             && let (Some(handle), Some(snapshot)) =

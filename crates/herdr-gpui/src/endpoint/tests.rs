@@ -259,13 +259,16 @@ fn release_waits_for_its_own_successful_inactive_acknowledgement() {
         focus: None,
         active: false,
     });
+    let now = Instant::now();
     let mut release = Release {
         inbox: inbox.clone(),
         drained: Arc::new(AtomicBool::new(false)),
+        handle: None,
         phase: ReleasePhase::Sent("off".into()),
         boot: "boot".into(),
+        deadline: now + RELEASE_WAIT_CAP,
     };
-    assert!(!release.resolved());
+    assert!(!release.resolved(now));
     let response = serde_json::json!({"result": {
         "type": "client_shell_surface_set", "active": false, "projection_revision": 7
     }});
@@ -273,22 +276,22 @@ fn release_waits_for_its_own_successful_inactive_acknowledgement() {
         request_id: "old".into(),
         response: response.clone(),
     });
-    assert!(!release.resolved());
+    assert!(!release.resolved(now));
     inbox.lock().unwrap().apply(ClientEvent::Response {
         request_id: "off".into(),
         response,
     });
-    assert!(release.resolved());
+    assert!(release.resolved(now));
     inbox.lock().unwrap().activation.as_mut().unwrap().failed = true;
-    assert!(!release.resolved());
+    assert!(!release.resolved(now));
     inbox.lock().unwrap().activation = None;
     assert!(
-        !release.resolved(),
+        !release.resolved(now),
         "discarding the acknowledgement is not retirement"
     );
     release.drained.store(true, Ordering::Release);
     assert!(
-        release.resolved(),
+        release.resolved(now),
         "confirmed transport termination releases ownership"
     );
 }
@@ -436,8 +439,10 @@ fn timeout_and_return_to_local_do_not_wait_for_remote_release(cx: &mut gpui::Tes
                 .inbox
                 .clone(),
             drained: Arc::new(AtomicBool::new(false)),
+            handle: None,
             phase: ReleasePhase::Sent("never-acked".into()),
             boot: "boot".into(),
+            deadline: Instant::now(),
         });
         // The activation budget runs only once there is a snapshot to activate.
         {

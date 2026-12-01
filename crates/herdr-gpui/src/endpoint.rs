@@ -40,6 +40,7 @@ pub(crate) fn saved_profile_id(endpoint_id: &str) -> Option<&str> {
         .filter(|id| herdr_client::valid_profile_id(id))
 }
 const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(5);
+const RELEASE_WAIT_CAP: Duration = Duration::from_secs(20);
 const STABLE_CONNECTION_PERIOD: Duration = Duration::from_secs(60);
 /// Upstream rechecks failed SSH machines every 30 seconds, so authentication
 /// repaired outside the app (a new master, a loaded key) is picked up promptly.
@@ -59,8 +60,10 @@ pub(super) enum Redraw {
 pub(super) struct Release {
     inbox: Arc<Mutex<LiveState>>,
     drained: Arc<AtomicBool>,
+    handle: Option<ClientHandle>,
     phase: ReleasePhase,
     boot: String,
+    deadline: Instant,
 }
 
 enum ReleasePhase {
@@ -70,71 +73,93 @@ enum ReleasePhase {
 }
 
 impl Release {
-    fn resolved(&mut self) -> bool {
+    fn disconnect(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.disconnect();
+        } else if let ReleasePhase::Deferred(handle) = &self.phase {
+            handle.disconnect();
+        }
+        self.phase = ReleasePhase::Disconnecting;
+    }
+
+    fn waiting(&self, now: Instant) -> bool {
+        now < self.deadline
+    }
+
+    fn resolved(&mut self, now: Instant) -> bool {
         // Disconnect() requests shutdown; only the event receiver closing proves
         // that this generation's transport is gone. Catalog removal alone is not
         // sufficient evidence to let another surface take ownership.
         if self.drained.load(Ordering::Acquire) {
             return true;
         }
-        let mut state = match self.inbox.try_lock() {
-            Ok(state) => state,
-            Err(std::sync::TryLockError::WouldBlock) => return false,
-            Err(std::sync::TryLockError::Poisoned(_)) => {
+        let mut disconnect = false;
+        let acknowledged = match self.inbox.try_lock() {
+            Ok(mut state) => {
                 if let ReleasePhase::Deferred(handle) = &self.phase {
-                    handle.disconnect();
-                    self.phase = ReleasePhase::Disconnecting;
+                    // Queue and register under the same lock, but never wait for
+                    // that lock on the UI thread. The destination stays fenced
+                    // until acknowledgement.
+                    if !state.status.is_connected()
+                        || state
+                            .snapshot
+                            .as_ref()
+                            .is_none_or(|s| s.boot_id != self.boot)
+                    {
+                        disconnect = true;
+                    } else {
+                        state.set_outer_focus(false);
+                        state.invalidate_surface();
+                        state.dirty = true;
+                        let result = handle
+                            .set_focus(&self.boot, false)
+                            .and_then(|()| handle.set_surface_active(&self.boot, false));
+                        match result {
+                            Ok(request) => {
+                                state.activation = Some(super::state::SurfaceActivation {
+                                    request: request.clone(),
+                                    boot: self.boot.clone(),
+                                    revision: None,
+                                    failed: false,
+                                    focus: None,
+                                    active: false,
+                                });
+                                self.phase = ReleasePhase::Sent(request);
+                            }
+                            Err(_) => {
+                                disconnect = true;
+                            }
+                        }
+                    }
                 }
-                return false;
+                !disconnect
+                    && match &self.phase {
+                        ReleasePhase::Sent(request) => state.activation.as_ref().is_some_and(|a| {
+                            a.request == *request
+                                && a.boot == self.boot
+                                && !a.active
+                                && !a.failed
+                                && a.revision.is_some()
+                        }),
+                        _ => false,
+                    }
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {
+                disconnect = now >= self.deadline;
+                false
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                disconnect = true;
+                false
             }
         };
-        if let ReleasePhase::Deferred(handle) = &self.phase {
-            // Queue and register under the same lock, but never wait for that lock
-            // on the UI thread. The destination stays fenced until acknowledgement.
-            if !state.status.is_connected()
-                || state
-                    .snapshot
-                    .as_ref()
-                    .is_none_or(|s| s.boot_id != self.boot)
-            {
-                handle.disconnect();
-                self.phase = ReleasePhase::Disconnecting;
-                return false;
-            }
-            state.set_outer_focus(false);
-            state.invalidate_surface();
-            state.dirty = true;
-            let result = handle
-                .set_focus(&self.boot, false)
-                .and_then(|()| handle.set_surface_active(&self.boot, false));
-            match result {
-                Ok(request) => {
-                    state.activation = Some(super::state::SurfaceActivation {
-                        request: request.clone(),
-                        boot: self.boot.clone(),
-                        revision: None,
-                        failed: false,
-                        focus: None,
-                        active: false,
-                    });
-                    self.phase = ReleasePhase::Sent(request);
-                }
-                Err(_) => {
-                    handle.disconnect();
-                    self.phase = ReleasePhase::Disconnecting;
-                }
-            }
+        if acknowledged {
+            return true;
         }
-        match &self.phase {
-            ReleasePhase::Sent(request) => state.activation.as_ref().is_some_and(|a| {
-                a.request == *request
-                    && a.boot == self.boot
-                    && !a.active
-                    && !a.failed
-                    && a.revision.is_some()
-            }),
-            _ => false,
+        if disconnect || now >= self.deadline {
+            self.disconnect();
         }
+        false
     }
 }
 
@@ -723,13 +748,16 @@ impl HerdrWindow {
             && let (Some(handle), Some(snapshot)) =
                 (&endpoint.connection.handle, &endpoint.live.snapshot)
         {
+            let now = Instant::now();
             let mut release = Release {
                 inbox: endpoint.connection.inbox.clone(),
                 drained: endpoint.connection.drained.clone(),
+                handle: Some(handle.clone()),
                 phase: ReleasePhase::Deferred(handle.clone()),
                 boot: snapshot.boot_id.clone(),
+                deadline: now + RELEASE_WAIT_CAP,
             };
-            if !release.resolved() {
+            if !release.resolved(now) {
                 self.pending_releases.push(release);
             }
         } else if let Ok(mut state) = endpoint.connection.inbox.try_lock() {

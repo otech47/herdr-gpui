@@ -33,6 +33,7 @@ mod prompts;
 mod reconnect_backoff;
 mod remote_drop;
 mod resize_reassert;
+mod slow_release;
 mod sounds;
 mod split_drag;
 mod staged_release;
