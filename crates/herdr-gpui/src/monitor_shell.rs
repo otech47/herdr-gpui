@@ -45,6 +45,25 @@ fn pool() -> &'static Pool {
 }
 
 #[cfg(unix)]
+struct ConnectingGuard {
+    key: Option<Key>,
+}
+
+#[cfg(unix)]
+impl Drop for ConnectingGuard {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take() {
+            let (slots, changed) = pool();
+            let mut slots = slots.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(slots.get(&key), Some(Slot::Connecting)) {
+                slots.remove(&key);
+            }
+            changed.notify_all();
+        }
+    }
+}
+
+#[cfg(unix)]
 #[derive(Clone)]
 pub(crate) struct SharedShell {
     key: Key,
@@ -81,9 +100,13 @@ impl SharedShell {
                 }
                 None => {
                     slots.insert(key.clone(), Slot::Connecting);
+                    let mut guard = ConnectingGuard {
+                        key: Some(key.clone()),
+                    };
                     drop(slots);
                     let created = connect();
                     let mut slots = pool().0.lock().unwrap_or_else(PoisonError::into_inner);
+                    guard.key = None;
                     match created {
                         Ok(created) => {
                             let shell = Arc::new(Mutex::new(created));

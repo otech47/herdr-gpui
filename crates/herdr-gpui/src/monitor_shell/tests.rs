@@ -135,3 +135,20 @@ fn the_last_holder_releases_the_pool_entry() {
     assert_eq!(dials.load(Ordering::SeqCst), 2);
     assert!(second.run("printf fresh", Duration::from_secs(2)).is_ok());
 }
+
+#[test]
+fn a_panicking_connect_releases_the_connecting_slot() {
+    let panicked = std::panic::catch_unwind(|| {
+        let _ = SharedShell::connect_with("studio-panic", MonitorKind::SystemLoad, || {
+            panic!("simulated connect panic");
+        });
+    });
+    assert!(panicked.is_err());
+
+    let recovered =
+        SharedShell::connect_with("studio-panic", MonitorKind::SystemLoad, local_shell).unwrap();
+    let output = recovered
+        .run("printf recovered", Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(output.stdout, "recovered");
+}
