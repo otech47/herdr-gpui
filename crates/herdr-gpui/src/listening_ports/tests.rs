@@ -11,6 +11,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 #[cfg(unix)]
 mod repeated_scans;
+mod shared;
 
 /// The ports one workspace was found with, whichever daemon it named.
 fn of<'a>(ports: &'a Ports, workspace: &str) -> &'a [Port] {

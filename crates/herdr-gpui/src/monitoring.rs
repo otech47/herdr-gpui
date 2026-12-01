@@ -24,7 +24,9 @@ use crate::{
 pub(crate) use scan::{Tab, Watched};
 pub(crate) use scan::{Watchers, parse};
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
@@ -124,7 +126,7 @@ fn run(host: &Host, stop: &Stop, results: &mpsc::SyncSender<Result<Watchers>>) {
 }
 
 /// One host's latest scan.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reading {
     watchers: Watchers,
     /// Why the latest scan failed, as last logged; the last good scan stays
@@ -164,27 +166,150 @@ impl Reading {
     }
 }
 
-#[derive(Default)]
 struct Monitor {
     /// None once its thread could not start or has ended.
     worker: Option<Worker>,
-    reading: Reading,
+    reading: Arc<Reading>,
+    revision: u64,
 }
 
-/// Every scanned host's watched tabs, keyed by host.
-#[derive(Default)]
-pub(crate) struct Monitoring {
+type Spawner = Box<dyn Fn(Host) -> Option<Worker>>;
+
+struct Hub {
+    next_watcher: u64,
+    interests: BTreeMap<u64, Vec<Host>>,
     monitors: HashMap<Host, Monitor>,
+    spawner: Spawner,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::with_spawner(spawn)
+    }
+}
+
+impl Hub {
+    fn with_spawner(spawner: impl Fn(Host) -> Option<Worker> + 'static) -> Self {
+        Self {
+            next_watcher: 0,
+            interests: BTreeMap::new(),
+            monitors: HashMap::new(),
+            spawner: Box::new(spawner),
+        }
+    }
+
+    fn allocate_watcher(&mut self) -> u64 {
+        self.next_watcher += 1;
+        self.next_watcher
+    }
+
+    fn reconcile_workers(&mut self) {
+        let mut wanted: Vec<Host> = Vec::new();
+        for hosts in self.interests.values() {
+            for host in hosts {
+                if wanted.len() == HOST_LIMIT {
+                    break;
+                }
+                if !wanted.contains(host) {
+                    wanted.push(host.clone());
+                }
+            }
+            if wanted.len() == HOST_LIMIT {
+                break;
+            }
+        }
+        self.monitors.retain(|host, _| wanted.contains(host));
+        for host in wanted {
+            self.monitors
+                .entry(host)
+                .or_insert_with_key(|host| Monitor {
+                    worker: (self.spawner)(host.clone()),
+                    reading: Arc::new(Reading::default()),
+                    revision: 0,
+                });
+        }
+    }
+
+    fn drain_workers(&mut self) {
+        for monitor in self.monitors.values_mut() {
+            while let Some(worker) = &monitor.worker {
+                match worker.results.try_recv() {
+                    Ok(result) => {
+                        if let Ok(ref watchers) = result
+                            && monitor.reading.error.is_none()
+                            && monitor.reading.watchers == *watchers
+                        {
+                            continue;
+                        }
+                        if Arc::make_mut(&mut monitor.reading).apply(result) {
+                            monitor.revision += 1;
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared(Rc<RefCell<Hub>>);
+
+impl gpui::Global for Shared {}
+
+/// One window's view of the app-shared host process scanners, keyed by host.
+pub(crate) struct Monitoring {
+    hub: Rc<RefCell<Hub>>,
+    watcher: u64,
+    shown: HashMap<Host, (u64, Arc<Reading>)>,
+}
+
+impl Default for Monitoring {
+    fn default() -> Self {
+        Self::from_hub(Rc::new(RefCell::new(Hub::default())))
+    }
+}
+
+impl Drop for Monitoring {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl Monitoring {
+    fn from_hub(hub: Rc<RefCell<Hub>>) -> Self {
+        let watcher = hub.borrow_mut().allocate_watcher();
+        Self {
+            hub,
+            watcher,
+            shown: HashMap::new(),
+        }
+    }
+
+    /// A window's handle to the process scanners shared across all windows.
+    pub fn shared(cx: &mut gpui::App) -> Self {
+        Self::from_hub(cx.default_global::<Shared>().0.clone())
+    }
+
+    /// Drops this window's interest in every host; workers with no remaining
+    /// watchers stop immediately.
+    pub(crate) fn release(&mut self) {
+        self.shown.clear();
+        if let Ok(mut hub) = self.hub.try_borrow_mut()
+            && hub.interests.remove(&self.watcher).is_some()
+        {
+            hub.reconcile_workers();
+        }
+    }
+
     /// Whether tab `tab` of `daemon`, whose agent the daemon labels `agent`,
     /// has a shell running under that agent or a disowned timer.
     pub fn watching(&self, daemon: &Daemon, tab: &str, agent: &str) -> bool {
-        let Some(monitor) = self.monitors.get(daemon.host()) else {
+        let Some((_, reading)) = self.shown.get(daemon.host()) else {
             return false;
         };
-        monitor.reading.watchers.iter().any(|(owner, watched)| {
+        reading.watchers.iter().any(|(owner, watched)| {
             owner.id == tab
                 && daemon.owns(&owner.socket)
                 && (watched.disowned || watched.under.iter().any(|name| runs(agent, name)))
@@ -194,8 +319,8 @@ impl Monitoring {
     /// Whether the Claude session in tab `tab` of `daemon` stopped on a
     /// usage limit and has not been prompted since.
     pub fn stopped(&self, daemon: &Daemon, tab: &str) -> bool {
-        self.monitors.get(daemon.host()).is_some_and(|monitor| {
-            monitor.reading.watchers.iter().any(|(owner, watched)| {
+        self.shown.get(daemon.host()).is_some_and(|(_, reading)| {
+            reading.watchers.iter().any(|(owner, watched)| {
                 watched.stopped && owner.id == tab && daemon.owns(&owner.socket)
             })
         })
@@ -204,21 +329,30 @@ impl Monitoring {
     /// Shows `watchers` for `host` as if a scan had found them, with no worker.
     #[cfg(any(test, feature = "integration-test"))]
     pub(crate) fn seed(&mut self, host: Host, watchers: Watchers) {
-        self.monitors.insert(
-            host,
+        let reading = Arc::new(Reading {
+            watchers,
+            error: None,
+        });
+        let mut hub = self.hub.borrow_mut();
+        let revision = hub
+            .monitors
+            .get(&host)
+            .map_or(1, |monitor| monitor.revision + 1);
+        hub.monitors.insert(
+            host.clone(),
             Monitor {
                 worker: None,
-                reading: Reading {
-                    watchers,
-                    error: None,
-                },
+                reading: reading.clone(),
+                revision,
             },
         );
+        drop(hub);
+        self.shown.insert(host, (revision, reading));
     }
 
-    /// Scans exactly `hosts` (at most [`HOST_LIMIT`]): starts workers for new
-    /// ones, stops and forgets the rest, and takes finished scans. Returns
-    /// whether anything shown changed.
+    /// Scans exactly `hosts` (at most [`HOST_LIMIT`]): shares one worker per
+    /// host across windows, stops workers once no window watches them, and
+    /// takes finished scans. Returns whether anything this window shows changed.
     pub fn poll(&mut self, hosts: impl IntoIterator<Item = Host>) -> bool {
         let mut wanted: Vec<Host> = Vec::new();
         for host in hosts {
@@ -230,26 +364,29 @@ impl Monitoring {
                 wanted.push(host);
             }
         }
+        let mut hub = self.hub.borrow_mut();
+        if wanted.is_empty() {
+            hub.interests.remove(&self.watcher);
+        } else {
+            hub.interests.insert(self.watcher, wanted.clone());
+        }
+        hub.reconcile_workers();
+        hub.drain_workers();
         let mut changed = false;
-        self.monitors.retain(|host, monitor| {
+        self.shown.retain(|host, (_, reading)| {
             let keep = wanted.contains(host);
-            changed |= !keep && !monitor.reading.watchers.is_empty();
+            changed |= !keep && !reading.watchers.is_empty();
             keep
         });
         for host in wanted {
-            self.monitors
-                .entry(host)
-                .or_insert_with_key(|host| Monitor {
-                    worker: spawn(host.clone()),
-                    reading: Reading::default(),
-                });
-        }
-        for monitor in self.monitors.values_mut() {
-            while let Some(worker) = &monitor.worker {
-                match worker.results.try_recv() {
-                    Ok(result) => changed |= monitor.reading.apply(result),
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+            if let Some(monitor) = hub.monitors.get(&host) {
+                let seen = self.shown.get(&host).map(|(rev, _)| *rev);
+                if seen != Some(monitor.revision) {
+                    if seen.is_some() || !monitor.reading.watchers.is_empty() {
+                        changed = true;
+                    }
+                    self.shown
+                        .insert(host, (monitor.revision, monitor.reading.clone()));
                 }
             }
         }

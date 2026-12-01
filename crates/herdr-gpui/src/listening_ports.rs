@@ -24,8 +24,10 @@ use herdr_client::ConnectTarget;
 pub(crate) use render::menu;
 pub(crate) use scan::{Link, Origin, Port, Ports, parse};
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
@@ -226,7 +228,7 @@ fn run(host: &Host, stop: &Stop, results: &mpsc::SyncSender<Result<Scan>>) {
 }
 
 /// One host's latest scan.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reading {
     ports: Ports,
     origin: Origin,
@@ -268,12 +270,98 @@ impl Reading {
     }
 }
 
-#[derive(Default)]
 struct Monitor {
     /// None once its thread could not start or has ended.
     worker: Option<Worker>,
-    reading: Reading,
+    reading: Arc<Reading>,
+    revision: u64,
 }
+
+type Spawner = Box<dyn Fn(Host) -> Option<Worker>>;
+
+struct Hub {
+    next_watcher: u64,
+    interests: BTreeMap<u64, Vec<Host>>,
+    monitors: HashMap<Host, Monitor>,
+    spawner: Spawner,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::with_spawner(spawn)
+    }
+}
+
+impl Hub {
+    fn with_spawner(spawner: impl Fn(Host) -> Option<Worker> + 'static) -> Self {
+        Self {
+            next_watcher: 0,
+            interests: BTreeMap::new(),
+            monitors: HashMap::new(),
+            spawner: Box::new(spawner),
+        }
+    }
+
+    fn allocate_watcher(&mut self) -> u64 {
+        self.next_watcher += 1;
+        self.next_watcher
+    }
+
+    fn reconcile_workers(&mut self) {
+        let mut wanted: Vec<Host> = Vec::new();
+        for hosts in self.interests.values() {
+            for host in hosts {
+                if wanted.len() == HOST_LIMIT {
+                    break;
+                }
+                if !wanted.contains(host) {
+                    wanted.push(host.clone());
+                }
+            }
+            if wanted.len() == HOST_LIMIT {
+                break;
+            }
+        }
+        self.monitors.retain(|host, _| wanted.contains(host));
+        for host in wanted {
+            self.monitors
+                .entry(host)
+                .or_insert_with_key(|host| Monitor {
+                    worker: (self.spawner)(host.clone()),
+                    reading: Arc::new(Reading::default()),
+                    revision: 0,
+                });
+        }
+    }
+
+    fn drain_workers(&mut self) {
+        for monitor in self.monitors.values_mut() {
+            while let Some(worker) = &monitor.worker {
+                match worker.results.try_recv() {
+                    Ok(result) => {
+                        if let Ok(ref scan) = result
+                            && monitor.reading.error.is_none()
+                            && monitor.reading.ports == scan.ports
+                            && monitor.reading.origin == scan.origin
+                        {
+                            continue;
+                        }
+                        if Arc::make_mut(&mut monitor.reading).apply(result) {
+                            monitor.revision += 1;
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared(Rc<RefCell<Hub>>);
+
+impl gpui::Global for Shared {}
 
 /// One workspace's ports and where a browser finds them.
 #[derive(Clone, Copy)]
@@ -282,17 +370,55 @@ pub(crate) struct Listed<'a> {
     pub origin: &'a Origin,
 }
 
-/// Every scanned host's listening ports, keyed by host.
-#[derive(Default)]
+/// One window's view of the app-shared listening-port scanners, keyed by host.
 pub(crate) struct ListeningPorts {
-    monitors: HashMap<Host, Monitor>,
+    hub: Rc<RefCell<Hub>>,
+    watcher: u64,
+    shown: HashMap<Host, (u64, Arc<Reading>)>,
+}
+
+impl Default for ListeningPorts {
+    fn default() -> Self {
+        Self::from_hub(Rc::new(RefCell::new(Hub::default())))
+    }
+}
+
+impl Drop for ListeningPorts {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl ListeningPorts {
+    fn from_hub(hub: Rc<RefCell<Hub>>) -> Self {
+        let watcher = hub.borrow_mut().allocate_watcher();
+        Self {
+            hub,
+            watcher,
+            shown: HashMap::new(),
+        }
+    }
+
+    /// A window's handle to the port scanners shared across all windows.
+    pub fn shared(cx: &mut gpui::App) -> Self {
+        Self::from_hub(cx.default_global::<Shared>().0.clone())
+    }
+
+    /// Drops this window's interest in every host; workers with no remaining
+    /// watchers stop immediately.
+    pub(crate) fn release(&mut self) {
+        self.shown.clear();
+        if let Ok(mut hub) = self.hub.try_borrow_mut()
+            && hub.interests.remove(&self.watcher).is_some()
+        {
+            hub.reconcile_workers();
+        }
+    }
+
     /// The ports `workspace` of `daemon` listens on, lowest first, and where
     /// they open; None while it listens on none.
     pub fn get(&self, daemon: &Daemon, workspace: &str) -> Option<Listed<'_>> {
-        let reading = &self.monitors.get(&daemon.host)?.reading;
+        let (_, reading) = self.shown.get(&daemon.host)?;
         reading.ports.iter().find_map(|(owner, ports)| {
             (owner.workspace == workspace && daemon.owns(&owner.socket) && !ports.is_empty())
                 .then_some(Listed {
@@ -304,9 +430,8 @@ impl ListeningPorts {
 
     /// Whether any workspace on `host` still listens on `port`.
     pub fn listening(&self, host: &Host, port: u16) -> bool {
-        self.monitors.get(host).is_some_and(|monitor| {
-            monitor
-                .reading
+        self.shown.get(host).is_some_and(|(_, reading)| {
+            reading
                 .ports
                 .values()
                 .flatten()
@@ -317,23 +442,31 @@ impl ListeningPorts {
     /// Shows `ports` for `host` as if a scan had found them, with no worker.
     #[cfg(test)]
     pub(crate) fn seed(&mut self, host: Host, ports: Ports) {
-        let reading = Reading {
+        let reading = Arc::new(Reading {
             origin: Origin::new(&host, None),
             ports,
             error: None,
-        };
-        self.monitors.insert(
-            host,
+        });
+        let mut hub = self.hub.borrow_mut();
+        let revision = hub
+            .monitors
+            .get(&host)
+            .map_or(1, |monitor| monitor.revision + 1);
+        hub.monitors.insert(
+            host.clone(),
             Monitor {
                 worker: None,
-                reading,
+                reading: reading.clone(),
+                revision,
             },
         );
+        drop(hub);
+        self.shown.insert(host, (revision, reading));
     }
 
-    /// Scans exactly `hosts` (at most [`HOST_LIMIT`]): starts workers for new
-    /// ones, stops and forgets the rest, and takes finished scans. Returns
-    /// whether anything shown changed.
+    /// Scans exactly `hosts` (at most [`HOST_LIMIT`]): shares one worker per
+    /// host across windows, stops workers once no window watches them, and
+    /// takes finished scans. Returns whether anything this window shows changed.
     pub fn poll(&mut self, hosts: impl IntoIterator<Item = Host>) -> bool {
         let mut wanted: Vec<Host> = Vec::new();
         for host in hosts {
@@ -345,26 +478,29 @@ impl ListeningPorts {
                 wanted.push(host);
             }
         }
+        let mut hub = self.hub.borrow_mut();
+        if wanted.is_empty() {
+            hub.interests.remove(&self.watcher);
+        } else {
+            hub.interests.insert(self.watcher, wanted.clone());
+        }
+        hub.reconcile_workers();
+        hub.drain_workers();
         let mut changed = false;
-        self.monitors.retain(|host, monitor| {
+        self.shown.retain(|host, (_, reading)| {
             let keep = wanted.contains(host);
-            changed |= !keep && !monitor.reading.ports.is_empty();
+            changed |= !keep && !reading.ports.is_empty();
             keep
         });
         for host in wanted {
-            self.monitors
-                .entry(host)
-                .or_insert_with_key(|host| Monitor {
-                    worker: spawn(host.clone()),
-                    reading: Reading::default(),
-                });
-        }
-        for monitor in self.monitors.values_mut() {
-            while let Some(worker) = &monitor.worker {
-                match worker.results.try_recv() {
-                    Ok(result) => changed |= monitor.reading.apply(result),
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => monitor.worker = None,
+            if let Some(monitor) = hub.monitors.get(&host) {
+                let seen = self.shown.get(&host).map(|(rev, _)| *rev);
+                if seen != Some(monitor.revision) {
+                    if seen.is_some() || !monitor.reading.ports.is_empty() {
+                        changed = true;
+                    }
+                    self.shown
+                        .insert(host, (monitor.revision, monitor.reading.clone()));
                 }
             }
         }

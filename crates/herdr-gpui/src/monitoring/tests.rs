@@ -220,3 +220,5 @@ fn a_shell_of_another_tab_s_pane_stays_with_its_own_tab() {
     assert_eq!(watchers.get(&tab("w1:t1")), Some(&under("claude")));
     assert_eq!(watchers.get(&tab("w1:t2")), Some(&under("codex")));
 }
+
+mod shared;

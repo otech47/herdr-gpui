@@ -566,6 +566,8 @@ impl HerdrWindow {
     /// CPU and memory are sampled for every enabled host.
     fn release_monitors(&mut self) {
         self.system_load.release();
+        self.listening_ports.release();
+        self.monitoring.release();
     }
 
     fn update_system_load(&mut self, hosts: &[crate::usage::Host]) -> bool {
@@ -836,8 +838,8 @@ impl HerdrWindow {
             system_load: crate::system_load::SystemLoad::shared(cx),
             checkpoints: Default::default(),
             port_forwards: Default::default(),
-            listening_ports: Default::default(),
-            monitoring: Default::default(),
+            listening_ports: crate::listening_ports::ListeningPorts::shared(cx),
+            monitoring: crate::monitoring::Monitoring::shared(cx),
             agent_models: Default::default(),
             tunnels: Default::default(),
             install_warning_shown: false,
