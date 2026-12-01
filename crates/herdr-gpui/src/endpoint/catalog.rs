@@ -173,6 +173,19 @@ impl HerdrWindow {
     }
 
     pub(crate) fn reconcile_catalog(&mut self, hosts: Vec<SavedHost>, cx: &mut Context<Self>) {
+        let before_selected_id = self.endpoints[self.selected_endpoint].id.clone();
+        let before_entries: Vec<(String, String, bool, ConnectTarget)> = self
+            .endpoints
+            .iter()
+            .map(|endpoint| {
+                (
+                    endpoint.id.clone(),
+                    endpoint.label.clone(),
+                    endpoint.enabled,
+                    endpoint.connection.target.clone(),
+                )
+            })
+            .collect();
         let selected = &self.endpoints[self.selected_endpoint];
         let selected_id = selected.id.clone();
         let selected_retired = self.selected_endpoint != 0
@@ -224,7 +237,20 @@ impl HerdrWindow {
             .iter()
             .position(|e| e.id == selected_id)
             .unwrap_or(0);
-        cx.notify();
+        let catalog_changed = selected_retired
+            || self.endpoints[self.selected_endpoint].id != before_selected_id
+            || self.endpoints.len() != before_entries.len()
+            || self.endpoints.iter().zip(&before_entries).any(
+                |(endpoint, (id, label, enabled, target))| {
+                    endpoint.id != *id
+                        || endpoint.label != *label
+                        || endpoint.enabled != *enabled
+                        || endpoint.connection.target != *target
+                },
+            );
+        if catalog_changed {
+            cx.notify();
+        }
     }
 }
 

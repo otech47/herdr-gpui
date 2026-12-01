@@ -2,6 +2,7 @@
 use super::*;
 use crate::endpoint::tests::host;
 
+mod notify;
 mod pinned;
 
 #[test]
