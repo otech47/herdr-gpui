@@ -110,6 +110,46 @@ impl HerdrWindow {
         listed
     }
 
+    /// Count of distinct valid report pages linked by `session`, without
+    /// building titles, sorting, or checking open tabs.
+    pub(crate) fn session_report_count(&self, session: &Pick, cx: &App) -> usize {
+        let mut unique = std::collections::HashSet::new();
+        match session {
+            Pick::Herdr(tab) => {
+                let target = &self.endpoints[self.selected_endpoint].connection.target;
+                for agent in self
+                    .live
+                    .snapshot
+                    .iter()
+                    .flat_map(|snapshot| &snapshot.agents)
+                    .filter(|agent| &agent.tab_id == tab)
+                {
+                    for report in self.agent_models.reports(target, &agent.pane_id) {
+                        if let Ok(url) = WebUrl::try_from(report.url.as_str())
+                            && url.report_title().is_some()
+                        {
+                            unique.insert(url);
+                        }
+                    }
+                }
+            }
+            Pick::Page(id) => {
+                if let Some(super::Tab {
+                    location: Some(Location::AgentSession { session }),
+                    ..
+                }) = store(cx).and_then(|store| store.get(*id))
+                {
+                    for url in &session.reports {
+                        if url.report_title().is_some() {
+                            unique.insert(url.clone());
+                        }
+                    }
+                }
+            }
+        }
+        unique.len()
+    }
+
     /// The strip's button, which is there only for a session with reports.
     pub(super) fn render_reports_button(
         &self,
@@ -117,7 +157,7 @@ impl HerdrWindow {
         session: &Pick,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let count = self.session_reports(session, cx).len();
+        let count = self.session_report_count(session, cx);
         if count == 0 {
             return None;
         }

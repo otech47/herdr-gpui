@@ -243,3 +243,24 @@ fn only_the_sessions_on_screen_have_their_reports_read(cx: &mut gpui::TestAppCon
     draw(cx);
     assert!(viewed(cx).is_empty());
 }
+
+#[gpui::test]
+fn report_count_matches_session_reports_len_for_mixed_urls(cx: &mut gpui::TestAppContext) {
+    let mixed = vec![
+        report(OLD, "first", 10),
+        report(OLD, "duplicate", 20),
+        report(NEW, "second", 30),
+        report("not a url", "broken", 40),
+        report("https://example.com/", "not a report", 50),
+    ];
+    let (view, cx) = linked(cx, mixed);
+    cx.update(|_, cx| {
+        let view = view.read(cx);
+        let session = Pick::Herdr("t0".into());
+        assert_eq!(
+            view.session_report_count(&session, cx),
+            view.session_reports(&session, cx).len()
+        );
+        assert_eq!(view.session_report_count(&session, cx), 2);
+    });
+}

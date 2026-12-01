@@ -501,15 +501,16 @@ impl HerdrWindow {
         if self.update_usage(cx) {
             cx.notify();
         }
-        if self.update_system_load() {
+        let watched_hosts = self.watched_hosts();
+        if self.update_system_load(&watched_hosts) {
             cx.notify();
         }
         self.update_checkpoints(cx);
         self.update_port_forwards(cx);
-        if self.update_listening_ports() {
+        if self.update_listening_ports(&watched_hosts) {
             cx.notify();
         }
-        if self.monitoring.poll(self.watched_hosts()) {
+        if self.monitoring.poll(watched_hosts) {
             cx.notify();
         }
         let models = self
@@ -560,22 +561,20 @@ impl HerdrWindow {
     }
 
     /// CPU and memory are sampled for every enabled host.
-    fn update_system_load(&mut self) -> bool {
+    fn update_system_load(&mut self, hosts: &[crate::usage::Host]) -> bool {
         if !self.config.show_system_load {
             return self.system_load.poll(Vec::new());
         }
-        let hosts = self.watched_hosts();
-        self.system_load.poll(hosts)
+        self.system_load.poll(hosts.to_vec())
     }
 
     /// Listening ports are scanned on the same hosts as CPU and memory.
-    fn update_listening_ports(&mut self) -> bool {
+    fn update_listening_ports(&mut self, hosts: &[crate::usage::Host]) -> bool {
         if !self.config.show_listening_ports {
             self.tunnels = Default::default();
             return self.listening_ports.poll(Vec::new());
         }
-        let hosts = self.watched_hosts();
-        let changed = self.listening_ports.poll(hosts);
+        let changed = self.listening_ports.poll(hosts.to_vec());
         // A tunnel lives as long as its remote port is listed.
         let ports = &self.listening_ports;
         self.tunnels

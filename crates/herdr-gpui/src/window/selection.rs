@@ -78,7 +78,7 @@ impl HerdrWindow {
         }
         self.selection_follow.pointer = Some(position);
         if selection.extend(surface, x, y, cell_width, cell_height) {
-            cx.notify();
+            self.redraw_terminal(cx);
         }
         true
     }

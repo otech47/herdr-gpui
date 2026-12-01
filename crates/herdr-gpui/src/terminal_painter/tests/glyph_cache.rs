@@ -64,7 +64,7 @@ fn cache_reuses_cells_invalidates_fonts_and_bounds_storage(cx: &mut TestAppConte
     let original_width = painter.borrow().cell_width.unwrap_or_default();
     painter
         .borrow_mut()
-        .set_appearance(FONT_SIZE, CELL_HEIGHT, Theme::default());
+        .set_appearance(FONT_SIZE, CELL_HEIGHT, &Theme::default());
     assert_eq!(
         painter.borrow().glyphs.len(),
         3,
@@ -79,7 +79,7 @@ fn cache_reuses_cells_invalidates_fonts_and_bounds_storage(cx: &mut TestAppConte
         }
         painter
             .borrow_mut()
-            .set_appearance(font_size, cell_height, theme.clone());
+            .set_appearance(font_size, cell_height, &theme);
         assert_eq!(painter.borrow().glyphs.len(), 0);
         assert!(painter.borrow().cell_width.is_none());
         draw(frame.clone(), font("Menlo"));
@@ -92,7 +92,7 @@ fn cache_reuses_cells_invalidates_fonts_and_bounds_storage(cx: &mut TestAppConte
     }
     painter
         .borrow_mut()
-        .set_appearance(FONT_SIZE, CELL_HEIGHT, Theme::default());
+        .set_appearance(FONT_SIZE, CELL_HEIGHT, &Theme::default());
     draw(frame.clone(), font("Menlo"));
     assert_eq!(painter.borrow().glyphs.len(), 3);
     let mut changed = frame.clone();

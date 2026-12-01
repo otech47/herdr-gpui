@@ -62,7 +62,7 @@ const MAX_URL_BYTES: usize = 8192;
 /// and free of whitespace and control characters. Anything that reaches a
 /// page, from a terminal link, an agent, or the address field, is parsed into
 /// this first.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub(crate) struct WebUrl(url::Url);
 

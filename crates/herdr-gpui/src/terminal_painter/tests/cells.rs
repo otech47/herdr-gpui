@@ -50,7 +50,7 @@ fn edge_backgrounds_reach_the_canvas_without_stretching_popups(cx: &mut TestAppC
                         graphics: vec![],
                     };
                     let mut painter = TerminalPainter::default();
-                    painter.set_appearance(14., 20., Theme::default());
+                    painter.set_appearance(14., 20., &Theme::default());
                     painter.paint_frame(
                         &frame,
                         point(px(17.), px(23.)),
@@ -183,7 +183,7 @@ fn blank_cells_paint_decorations_without_shaping(cx: &mut TestAppContext) {
                         },
                     ),
                 ] {
-                    painter.set_appearance(font_size, cell_height, theme);
+                    painter.set_appearance(font_size, cell_height, &theme);
                     let before = cx
                         .default_global::<crate::performance::Counts>()
                         .decorations;
@@ -332,7 +332,7 @@ fn terminal_graphics_bypass_fonts_but_keep_decorations_and_skip_cells(cx: &mut T
                 };
                 let mut painter = TerminalPainter::default();
                 for family in ["Menlo", "Courier"] {
-                    painter.set_appearance(21.35, 30.5, Theme::default());
+                    painter.set_appearance(21.35, 30.5, &Theme::default());
                     let before = *cx.default_global::<crate::performance::Counts>();
                     painter.paint_frame(
                         &frame,

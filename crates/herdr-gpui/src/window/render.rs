@@ -66,7 +66,7 @@ impl Render for HerdrWindow {
         self.painter.borrow_mut().set_appearance(
             self.config.terminal.size,
             cell_height,
-            self.theme.clone(),
+            &self.theme,
         );
         self.cell_width = self.painter.borrow_mut().cell_width(&font, window, cx);
         // Registers the window for surface-only redraws; see `redraw_terminal`.

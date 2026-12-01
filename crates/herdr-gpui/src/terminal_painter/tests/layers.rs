@@ -30,7 +30,7 @@ fn each_layer_paints_only_its_share_of_the_whole(cx: &mut TestAppContext) {
                 };
                 let area = whole(&frame);
                 let mut painter = TerminalPainter::default();
-                painter.set_appearance(21.35, 30.5, Theme::default());
+                painter.set_appearance(21.35, 30.5, &Theme::default());
                 let mut paint = |part: Option<Part<'_>>| {
                     let before = *cx.default_global::<crate::performance::Counts>();
                     painter.paint_frame(

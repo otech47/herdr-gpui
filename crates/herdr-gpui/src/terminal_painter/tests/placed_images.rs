@@ -13,7 +13,7 @@ fn placed_images_decode_off_thread_then_paint_in_z_order(cx: &mut TestAppContext
     let painter = std::rc::Rc::new(std::cell::RefCell::new(TerminalPainter::default()));
     painter
         .borrow_mut()
-        .set_appearance(14., 20., Theme::default());
+        .set_appearance(14., 20., &Theme::default());
     let key = |image_id, target| SurfaceGraphicsAssetKey {
         source: SurfaceGraphicsSource::Terminal { target, image_id },
         image_width: 1,

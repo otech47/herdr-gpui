@@ -84,7 +84,8 @@ fn inactive_windows_keep_background_host_monitors(cx: &mut gpui::TestAppContext)
         };
         assert_eq!(view.tunnels.begin(&key), Some(None));
         view.active = false;
-        view.update_listening_ports();
+        let hosts = view.watched_hosts();
+        view.update_listening_ports(&hosts);
         assert!(view.listening_ports.listening(&host, 5173));
         assert!(view.tunnels.begin(&key).is_none());
     });
