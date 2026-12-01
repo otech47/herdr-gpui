@@ -655,39 +655,41 @@ impl HerdrWindow {
             cx.notify();
             return;
         }
-        if let Action::Native(command) = action {
-            self.dismiss_menu(window, cx);
-            self.command(command, window, cx);
-            return;
-        }
-        if let Action::Project(project) = action {
-            self.activate_project(project, window, cx);
-            return;
-        }
-        if let Action::Go {
-            endpoint,
-            boot,
-            target,
-        } = &action
-        {
-            match self.go_to_ready(endpoint, boot, target.as_deref()) {
-                Ok(selected) => {
-                    self.dismiss_menu(window, cx);
-                    if selected {
-                        self.navigate(target.as_deref(), cx);
-                    } else {
-                        self.navigate_endpoint(endpoint, target.as_deref(), cx);
-                    }
-                }
-                Err(error) => {
-                    if let Some(palette) = &mut self.menu.palette {
-                        palette.error = Some(error.to_string());
-                    }
-                    cx.notify();
-                }
+        let (id, configured_action) = match action {
+            Action::Native(command) => {
+                self.dismiss_menu(window, cx);
+                self.command(command, window, cx);
+                return;
             }
-            return;
-        }
+            Action::Project(project) => {
+                self.activate_project(project, window, cx);
+                return;
+            }
+            Action::Go {
+                endpoint,
+                boot,
+                target,
+            } => {
+                match self.go_to_ready(&endpoint, &boot, target.as_deref()) {
+                    Ok(selected) => {
+                        self.dismiss_menu(window, cx);
+                        if selected {
+                            self.navigate(target.as_deref(), cx);
+                        } else {
+                            self.navigate_endpoint(&endpoint, target.as_deref(), cx);
+                        }
+                    }
+                    Err(error) => {
+                        if let Some(palette) = &mut self.menu.palette {
+                            palette.error = Some(error.to_string());
+                        }
+                        cx.notify();
+                    }
+                }
+                return;
+            }
+            Action::Configured(id, action) => (id, action),
+        };
         let result = (|| {
             if !self.input_ready() {
                 return Err(Error::PaletteConnectionNotReady);
@@ -699,10 +701,7 @@ impl HerdrWindow {
                 .as_ref()
                 .and_then(|p| p.target.as_ref())
                 .ok_or(Error::NoPaletteSession)?;
-            match &action {
-                Action::Configured(id, action) => target.invocation(snapshot, id, *action),
-                Action::Native(_) | Action::Go { .. } | Action::Project(_) => unreachable!(),
-            }
+            target.invocation(snapshot, &id, configured_action)
         })();
         match result {
             Ok(params) => {
