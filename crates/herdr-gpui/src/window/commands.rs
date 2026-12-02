@@ -321,9 +321,11 @@ impl HerdrWindow {
             }
             // Each space in a window of its own: the new window creates it.
             Command::Workspace if self.config.new_space_in_window => {
+                let shown = &self.endpoints[self.selected_endpoint].id;
+                let device = (shown != crate::endpoint::LOCAL).then(|| shown.clone());
                 crate::app::open_window_for(
                     self.endpoints[0].connection.target.clone(),
-                    Some(crate::window::Startup::NewWorkspace),
+                    Some(crate::window::Startup::NewWorkspace { device }),
                     cx,
                 );
                 return;

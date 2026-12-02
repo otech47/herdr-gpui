@@ -786,18 +786,21 @@ impl HerdrWindow {
         true
     }
 
-    /// `navigate_endpoint` for a window reopening onto a saved device's
-    /// space: the move is this window's own, not the chosen host.
+    /// `navigate_endpoint` for a window opening onto a saved device, at one
+    /// of its spaces when `target` names it: the move is this window's own,
+    /// not the chosen host.
     pub(crate) fn move_to_device(
         &mut self,
         endpoint: &str,
-        target: NavigationTarget<&str>,
+        target: Option<NavigationTarget<&str>>,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.menu.page.is_some() || !self.switch_endpoint(endpoint, cx) {
             return false;
         }
-        self.queue_navigation(target, cx);
+        if let Some(target) = target {
+            self.queue_navigation(target, cx);
+        }
         true
     }
 

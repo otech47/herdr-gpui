@@ -1,4 +1,8 @@
-use crate::{NavigationTarget, sidebar::layout_tests::snapshot, window::startup::shown_navigation};
+use crate::{
+    NavigationTarget,
+    sidebar::layout_tests::snapshot,
+    window::{Startup, startup::shown_navigation},
+};
 
 #[test]
 fn a_shown_target_navigates_to_its_tab_when_the_snapshot_lists_it() {
@@ -27,4 +31,23 @@ fn a_shown_target_navigates_to_its_tab_when_the_snapshot_lists_it() {
         shown_navigation(&snapshot, "w1".into(), Some("t9".into())),
         Some(NavigationTarget::Workspace("w1".into()))
     );
+}
+
+#[test]
+fn a_new_space_goes_to_the_device_its_window_showed() {
+    let on_device = Startup::NewWorkspace {
+        device: Some("ssh:studio".into()),
+    };
+    assert_eq!(on_device.pending_device("local"), Some("ssh:studio"));
+    assert_eq!(on_device.pending_device("ssh:studio"), None);
+    assert_eq!(
+        Startup::NewWorkspace { device: None }.pending_device("local"),
+        None
+    );
+    let shown = Startup::Show {
+        workspace: "w1".into(),
+        tab: None,
+        device: Some("ssh:mini".into()),
+    };
+    assert_eq!(shown.pending_device("ssh:studio"), Some("ssh:mini"));
 }

@@ -27,7 +27,7 @@ impl HerdrWindow {
                 Some(Startup::Show { workspace, tab, .. }) => {
                     self.pending_navigation = shown_navigation(&snapshot, workspace, tab);
                 }
-                Some(Startup::NewWorkspace) => {
+                Some(Startup::NewWorkspace { .. }) => {
                     if let Some((method, params)) = controls::request(Command::Workspace, &snapshot)
                     {
                         self.request_focus_change(method.as_str(), None, |handle, boot| {
@@ -50,49 +50,45 @@ impl HerdrWindow {
         crate::window_state::WindowState::note_workspace(window, shown, cx);
     }
 
-    /// A startup onto a saved device's space waits for the catalog to list
-    /// the device, then moves the window there. Returns whether it is still
+    /// A startup onto a saved device waits for the catalog to list the
+    /// device, then moves the window there. Returns whether it is still
     /// waiting, or just moved.
     fn settle_device_startup(&mut self, cx: &mut Context<Self>) -> bool {
-        let waiting = match &self.startup {
-            Some(Startup::Show {
-                device: Some(device),
-                ..
-            }) => *device != self.endpoints[self.selected_endpoint].id,
-            _ => false,
-        };
-        if !waiting {
-            return false;
-        }
-        if !self.catalog_loaded() {
-            return true;
-        }
-        let Some(Startup::Show {
-            workspace,
-            tab,
-            device: Some(device),
-        }) = self.startup.take()
+        let selected = &self.endpoints[self.selected_endpoint].id;
+        let Some(device) = self
+            .startup
+            .as_ref()
+            .and_then(|startup| startup.pending_device(selected))
+            .map(str::to_owned)
         else {
             return false;
         };
+        if !self.catalog_loaded() {
+            return true;
+        }
         let listed = self
             .endpoints
             .iter()
             .any(|endpoint| endpoint.id == device && endpoint.enabled);
         if !listed {
-            // Waiting on a device no longer in the catalog would never end.
+            // Waiting on a device no longer in the catalog would never end,
+            // and its new space must not land on another device.
+            self.startup = None;
             return false;
         }
-        let target = match &tab {
-            Some(tab) => NavigationTarget::Tab(tab.as_str()),
-            None => NavigationTarget::Workspace(workspace.as_str()),
+        let target = match &self.startup {
+            Some(Startup::Show { tab: Some(tab), .. }) => Some(NavigationTarget::Tab(tab.clone())),
+            Some(Startup::Show { workspace, .. }) => {
+                Some(NavigationTarget::Workspace(workspace.clone()))
+            }
+            // The space is created once the device's surface is ready.
+            _ => None,
         };
-        if !self.move_to_device(&device, target, cx) {
-            self.startup = Some(Startup::Show {
-                workspace,
-                tab,
-                device: Some(device),
-            });
+        let shows = target.is_some();
+        if self.move_to_device(&device, target.as_ref().map(NavigationTarget::as_deref), cx)
+            && shows
+        {
+            self.startup = None;
         }
         true
     }

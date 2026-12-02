@@ -79,8 +79,17 @@ pub(crate) enum Startup {
         tab: Option<String>,
         device: Option<String>,
     },
-    /// Create a space and show it.
-    NewWorkspace,
+    /// Create a space and show it, on the saved device named, else locally.
+    NewWorkspace { device: Option<String> },
+}
+
+impl Startup {
+    /// The saved device the window still has to move to while it shows
+    /// `selected`.
+    pub(crate) fn pending_device(&self, selected: &str) -> Option<&str> {
+        let (Self::Show { device, .. } | Self::NewWorkspace { device }) = self;
+        device.as_deref().filter(|device| *device != selected)
+    }
 }
 
 pub(crate) struct HerdrWindow {
