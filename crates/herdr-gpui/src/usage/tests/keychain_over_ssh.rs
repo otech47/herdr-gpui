@@ -76,8 +76,21 @@ impl Mac {
         Shell::start(command).unwrap()
     }
 
+    /// Makes the credentials file's sign-in one that expired long ago.
+    fn expire_file(&self) {
+        std::fs::write(
+            self.root.path().join("home/.claude/.credentials.json"),
+            r#"{"claudeAiOauth": {"accessToken": "f", "accountUuid": "active", "expiresAt": 1000}}"#,
+        )
+        .unwrap();
+    }
+
     /// The account whose sign-in the usage read would use.
     fn signed_in(&self) -> Result<Option<String>, Error> {
+        self.sign_in_field("accountUuid")
+    }
+
+    fn sign_in_field(&self, field: &str) -> Result<Option<String>, Error> {
         let mut jar = CookieJar::default();
         let mut exec = Exec::Remote(self.shell());
         let mut probe = Probe::new(
@@ -88,7 +101,7 @@ impl Mac {
             Consent::Quiet,
         );
         let credentials = claude::sign_in(&mut probe).unwrap()?;
-        Ok(probe.text(&credentials, &["claudeAiOauth", "accountUuid"]))
+        Ok(probe.text(&credentials, &["claudeAiOauth", field]))
     }
 }
 
@@ -123,4 +136,21 @@ fn no_sign_in_of_the_signed_in_account_is_an_error() {
 fn a_credentials_file_of_the_signed_in_account_is_read() {
     let mac = Mac::new(None, "active", "active");
     assert_eq!(mac.signed_in().unwrap().as_deref(), Some("active"));
+}
+
+#[test]
+fn an_expired_sign_in_gives_way_to_a_current_one() {
+    let mac = Mac::new(Some("active"), "active", "active");
+    mac.expire_file();
+    assert_eq!(
+        mac.sign_in_field("accessToken").unwrap().as_deref(),
+        Some("t")
+    );
+    let mac = Mac::new(None, "active", "active");
+    mac.expire_file();
+    assert_eq!(
+        mac.sign_in_field("accessToken").unwrap().as_deref(),
+        Some("f"),
+        "an expired sign-in is still used when it is the only one"
+    );
 }

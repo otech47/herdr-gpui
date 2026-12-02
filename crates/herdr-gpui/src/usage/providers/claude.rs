@@ -10,6 +10,7 @@ use crate::{
     },
 };
 use serde::Deserialize;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) const URL: &str = "https://api.anthropic.com/api/oauth/usage";
 pub(crate) const PROFILE: &str = "https://api.anthropic.com/api/oauth/profile";
@@ -79,6 +80,7 @@ pub(crate) fn sign_in(probe: &mut Probe) -> Option<Result<Secret>> {
             .map(Ok);
     };
     let mut found = false;
+    let mut expired = None;
     for source in [Source::Keychain, Source::File, Source::Desktop] {
         let credentials = match source {
             Source::Keychain => keychain(probe),
@@ -90,11 +92,34 @@ pub(crate) fn sign_in(probe: &mut Probe) -> Option<Result<Secret>> {
         };
         found = true;
         let owner = probe.text(&credentials, &["claudeAiOauth", "accountUuid"]);
-        if owner.is_none_or(|owner| owner == active) {
-            return Some(Ok(credentials));
+        if owner.is_some_and(|owner| owner != active) {
+            continue;
         }
+        // Claude Code refreshes only the copy it uses, so another copy of the
+        // same account can hold an expired token.
+        if has_expired(probe, &credentials) {
+            expired.get_or_insert(credentials);
+            continue;
+        }
+        return Some(Ok(credentials));
+    }
+    if let Some(credentials) = expired {
+        return Some(Ok(credentials));
     }
     found.then_some(Err(Error::UsageKeychainLocked))
+}
+
+fn has_expired(probe: &mut Probe, credentials: &Secret) -> bool {
+    let Some(expires) = probe
+        .text(credentials, &["claudeAiOauth", "expiresAt"])
+        .and_then(|millis| millis.parse::<f64>().ok())
+    else {
+        return false;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    expires / 1000. <= now.as_secs_f64()
 }
 
 enum Source {
