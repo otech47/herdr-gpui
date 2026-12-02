@@ -74,7 +74,6 @@ impl Mac {
         Shell::start(command).unwrap()
     }
 
-    /// Makes the credentials file's sign-in one that expired long ago.
     fn expire_file(&self) {
         std::fs::write(
             self.root.path().join("home/.claude/.credentials.json"),
