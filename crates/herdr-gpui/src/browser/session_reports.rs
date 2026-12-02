@@ -30,8 +30,7 @@ pub(crate) struct ReportsMenu {
 }
 
 impl HerdrWindow {
-    /// Has the report links read of the agents in the sessions this window
-    /// shows, on the daemon it is looking at.
+    /// Reads the agents' report links on the daemon this window shows.
     pub(crate) fn view_session_reports(&mut self, cx: &App) {
         let tabs: Vec<String> = self
             .group_slots()
@@ -223,9 +222,8 @@ impl HerdrWindow {
         });
     }
 
-    /// Shows the report at `index` as a page of its session, in the group
-    /// whose strip listed it. One already open is loaded again, as its file
-    /// may have been written since.
+    /// Shows the report at `index` as a page of its session, reloading it if
+    /// open.
     fn open_listed_report(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.reports.take() else {
             return;

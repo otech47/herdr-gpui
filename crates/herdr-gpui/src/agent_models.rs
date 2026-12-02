@@ -1,7 +1,6 @@
-//! The model and reasoning effort each agent runs on, and the report pages
-//! the agents on screen linked. One worker thread per daemon runs
-//! `scripts/agent_models.py` on the agents' host through a long-lived `sh`,
-//! as the port scanners do.
+//! Model and reasoning effort for each agent, and the report pages agents
+//! linked. One worker thread per daemon runs `scripts/agent_models.py` on the
+//! agents' host through a long-lived `sh`, as the port scanners do.
 
 mod render;
 
@@ -511,9 +510,8 @@ impl AgentModels {
         hub.sync_all_viewed();
     }
 
-    /// Reads exactly `sources` (at most [`SOURCE_LIMIT`]): shares one worker
-    /// per daemon across windows, stops workers once no window watches them,
-    /// and takes finished answers. Returns whether anything this window shows changed.
+    /// Reads exactly `sources`, at most [`SOURCE_LIMIT`], on one worker per
+    /// daemon. Returns whether anything this window shows changed.
     pub fn poll(&mut self, sources: impl IntoIterator<Item = Source>) -> bool {
         let mut wanted: Vec<Source> = Vec::new();
         for source in sources {
