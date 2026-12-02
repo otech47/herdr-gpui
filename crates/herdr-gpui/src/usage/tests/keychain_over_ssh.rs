@@ -1,10 +1,9 @@
 use super::*;
 use crate::usage::{probe::Shell, providers::claude};
 
-/// A Mac reached over SSH, where Claude Code says `active` is signed in. The
-/// login keychain is locked, and a job in the desktop session, when someone
-/// is logged in at the screen, reads `keychain_owner`'s item. The
-/// credentials file holds `file_owner`'s sign-in.
+/// A Mac where `active` is signed in. The login keychain is locked, and a
+/// job in the desktop session, when someone is logged in at the screen, reads
+/// `keychain_owner`'s item. The credentials file holds `file_owner`'s sign-in.
 struct Mac {
     root: tempfile::TempDir,
 }
