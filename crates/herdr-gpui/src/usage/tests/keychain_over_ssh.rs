@@ -1,9 +1,8 @@
 use super::*;
 use crate::usage::{probe::Shell, providers::claude};
 
-/// A Mac where `active` is signed in. The login keychain is locked, and a
-/// job in the desktop session, when someone is logged in at the screen, reads
-/// `keychain_owner`'s item. The credentials file holds `file_owner`'s sign-in.
+/// The login keychain is locked, `active` is signed in, and `file_owner` holds
+/// the credentials file. A desktop session job reads `keychain_owner`'s item.
 struct Mac {
     root: tempfile::TempDir,
 }

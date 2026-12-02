@@ -64,9 +64,8 @@ impl Service for Claude {
     }
 }
 
-/// Picks the stored sign-in of the account `.claude.json` names. Agents started
-/// outside the desktop session use `.credentials.json`, so the keychain can
-/// hold an older account, and the file can too. Neither matching is an error.
+/// Picks the stored sign-in of the account `.claude.json` names. The keychain
+/// and `.credentials.json` can each hold an older account or an expired token.
 pub(crate) fn sign_in(probe: &mut Probe) -> Option<Result<Secret>> {
     let active = [
         HostPath::env_or("CLAUDE_CONFIG_DIR", "", ".claude.json"),
