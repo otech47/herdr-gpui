@@ -25,6 +25,9 @@ TITLE_LIMIT = 120
 TITLE_BYTES = 64 * 1024
 LINK = re.compile(r"https?://[^\s()<>\"'`\[\]\\]+")
 TITLE = re.compile(rb"<title[^>]*>(.*?)</title>", re.I | re.S)
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SET_MODEL = re.compile(r"<local-command-stdout>Set model to `?([^`\n<]+?)`?(?: and saved| for this session|</)")
+SET_EFFORT = re.compile(r"<local-command-stdout>Set effort level to ([a-z]+)\b")
 # The files the app shows as a page of the session that linked them.
 PAGES = ("html", "htm", "pdf", "png", "jpg", "jpeg", "webp", "svg", "txt", "md", "markdown")
 
@@ -47,8 +50,26 @@ def transcript(agent, session, home, env):
     return max(found, key=os.path.getmtime) if found else None
 
 
+def switched(row):
+    """The model or the effort a Claude `/model` or `/effort` command set, as
+    (model, effort) with None for the one it left alone, or None."""
+    message = row.get("message") if row.get("type") == "user" else None
+    text = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(text, str) or not text.startswith("<local-command-stdout>"):
+        return None
+    text = ANSI.sub("", text)
+    match = SET_MODEL.match(text)
+    if match:
+        return match[1].replace(" (default)", "").replace(" (1M context)", " 1M"), None
+    match = SET_EFFORT.match(text)
+    return (None, match[1]) if match else None
+
+
 def named(agent, row):
-    """The model and effort a transcript record names, or None."""
+    """The model and effort a transcript record names, or None. Either is None
+    in a record that changed only the other."""
+    if agent == "claude" and row.get("type") == "user":
+        return switched(row)
     if agent == "claude" and row.get("type") == "assistant":
         message = row.get("message") if isinstance(row.get("message"), dict) else {}
         model = row.get("requestedModel") or message.get("model")
@@ -56,6 +77,18 @@ def named(agent, row):
     elif agent == "codex" and row.get("type") == "turn_context":
         payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
         model, effort = payload.get("model"), payload.get("effort")
+    elif agent == "codex" and row.get("type") == "event_msg":
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        settings = payload.get("thread_settings") if payload.get("type") == "thread_settings_applied" else None
+        if not isinstance(settings, dict) or not isinstance(settings.get("model"), str):
+            return None
+        effort = settings.get("reasoning_effort")
+        return settings["model"], effort if isinstance(effort, str) else None
+    elif agent == "kimi" and row.get("type") in ("config.update", "profile.bind"):
+        model, effort = row.get("modelAlias"), row.get("thinkingEffort")
+        model = model if isinstance(model, str) and model else None
+        effort = effort if isinstance(effort, str) and effort else None
+        return (model, effort) if model or effort else None
     elif agent == "agy" and row.get("type") == "PLANNER_RESPONSE" and row.get("source") == "MODEL":
         model = row.get("model")
         if not isinstance(model, str):
@@ -75,12 +108,14 @@ def named(agent, row):
 
 
 def newest(agent, path, start, end):
-    """The newest model record in bytes `start` to `end` of `path`."""
+    """The newest model and the newest effort recorded in bytes `start` to
+    `end` of `path`, each None when no record there names it."""
     with open(path, "rb") as source:
         source.seek(start)
         data = source.read(end - start)
+    model = effort = None
     for line in reversed(data.splitlines()):
-        if b'odel"' not in line:
+        if b"odel" not in line and b"ffort" not in line:
             continue
         try:
             row = json.loads(line)
@@ -88,8 +123,11 @@ def newest(agent, path, start, end):
             continue
         found = named(agent, row) if isinstance(row, dict) else None
         if found:
-            return found
-    return None
+            model = model or found[0]
+            effort = found[1] if effort is None else effort
+            if model and effort is not None:
+                break
+    return model, effort
 
 
 def read(agent, path, known):
@@ -101,13 +139,12 @@ def read(agent, path, known):
         return known
     grew = bool(known and known.get("path") == path and known.get("model") and known.get("size", size + 1) <= size)
     start = max(known["size"] if grew else size - TAIL, size - WIDE, 0)
-    found = newest(agent, path, start, size)
-    if not found and not grew and start > max(size - WIDE, 0):
-        found = newest(agent, path, max(size - WIDE, 0), size)
-    if not found and grew:
-        found = known["model"], known.get("effort", "")
-    model, effort = found or ("", "")
-    return {"path": path, "size": size, "mtime": mtime, "model": model, "effort": effort}
+    model, effort = newest(agent, path, start, size)
+    if grew:
+        model, effort = model or known["model"], known.get("effort", "") if effort is None else effort
+    elif (not model or effort is None) and start > max(size - WIDE, 0):
+        model, effort = newest(agent, path, max(size - WIDE, 0), size)
+    return {"path": path, "size": size, "mtime": mtime, "model": model or "", "effort": effort or ""}
 
 
 def said(agent, row):

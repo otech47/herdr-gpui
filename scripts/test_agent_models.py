@@ -22,6 +22,10 @@ def write(path, rows):
             file.write((row if isinstance(row, str) else json.dumps(row)) + "\n")
 
 
+def said(output):
+    return {"type": "user", "message": {"role": "user", "content": "<local-command-stdout>" + output + "</local-command-stdout>"}}
+
+
 def listed(agent, session, pane="w1:p1"):
     return [{"pane_id": pane, "agent": agent,
              "agent_session": {"agent": agent, "kind": "id", "source": "herdr:" + agent, "value": session}}]
@@ -70,6 +74,39 @@ class Transcripts(unittest.TestCase):
         answer = models.handle({}, home=self.home.name, listed=agents)
         self.assertEqual(answer["panes"], {"w1:p1": {"model": "GPT-6 Astra", "effort": "xhigh"},
                                            "w1:p2": {"model": "Kimi K3", "effort": "high"}})
+
+    def test_a_switch_shows_before_the_next_turn(self):
+        path = self.root / ".claude/projects/-tmp/" / (SID + ".jsonl")
+        write(path, [claude("claude-fable-5-2", "xhigh")])
+        first = models.handle({}, home=self.home.name, listed=listed("claude", SID))
+        quoted = "<local-command-stdout>Set model to `Sonnet 5` and saved</local-command-stdout>"
+        write(path, [said("Set model to `Opus 5.5` and saved as your default for new sessions"),
+                     {"type": "user", "message": {"content": [{"type": "tool_result", "content": quoted}]}}])
+        second = models.handle({"known": first["known"]}, home=self.home.name, listed=listed("claude", SID))
+        self.assertEqual(second["panes"]["w1:p1"], {"model": "Opus 5.5", "effort": "xhigh"})
+        write(path, [said("Set effort level to max (this session only): Maximum capability")])
+        third = models.handle({"known": second["known"]}, home=self.home.name, listed=listed("claude", SID))
+        self.assertEqual(third["panes"]["w1:p1"], {"model": "Opus 5.5", "effort": "max"})
+        fresh = models.handle({}, home=self.home.name, listed=listed("claude", SID))
+        self.assertEqual(fresh["panes"], third["panes"])
+        write(path, [said("Set model to \x1b[1mOpus 5 (1M context)\x1b[22m for this session only")])
+        fourth = models.handle({"known": third["known"]}, home=self.home.name, listed=listed("claude", SID))
+        self.assertEqual(fourth["panes"]["w1:p1"], {"model": "Opus 5 1M", "effort": "max"})
+
+    def test_codex_and_kimi_switches(self):
+        codex = self.root / ".codex/sessions/2026/12/04" / ("rollout-2026-12-04T09-00-00-" + SID + ".jsonl")
+        write(codex, [{"type": "turn_context", "payload": {"model": "gpt-6-astra", "effort": "xhigh"}},
+                      {"type": "event_msg", "payload": {"type": "thread_settings_applied", "thread_settings": {
+                          "model": "gpt-6.2-astra", "reasoning_effort": "max"}}}])
+        kimi_id = "session_" + SID
+        kimi = self.root / ".kimi-code/sessions/wd_tools_abc" / kimi_id / "agents/main/wire.jsonl"
+        write(kimi, [{"type": "llm.request", "modelAlias": "kimi-code/k3.1-pro", "thinkingEffort": "high"},
+                     {"type": "config.update", "modelAlias": "kimi-code/k3.1-pro-highspeed"},
+                     {"type": "config.update", "thinkingEffort": "max"}])
+        agents = listed("codex", SID, "w1:p1") + listed("kimi", kimi_id, "w1:p2")
+        answer = models.handle({}, home=self.home.name, listed=agents)
+        self.assertEqual(answer["panes"], {"w1:p1": {"model": "GPT-6.2 Astra", "effort": "max"},
+                                           "w1:p2": {"model": "Kimi K3.1 Pro Highspeed", "effort": "max"}})
 
     def test_a_grown_transcript_is_read_from_where_it_ended(self):
         path = self.root / ".claude/projects/-tmp/" / (SID + ".jsonl")
