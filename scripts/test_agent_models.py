@@ -83,7 +83,10 @@ class Transcripts(unittest.TestCase):
         write(path, [said("Set model to `Opus 5.5` and saved as your default for new sessions"),
                      {"type": "user", "message": {"content": [{"type": "tool_result", "content": quoted}]}}])
         second = models.handle({"known": first["known"]}, home=self.home.name, listed=listed("claude", SID))
-        self.assertEqual(second["panes"]["w1:p1"], {"model": "Opus 5.5", "effort": "xhigh"})
+        self.assertEqual(second["panes"]["w1:p1"], {"model": "Opus 5.5", "effort": ""})
+        write(self.root / ".claude/settings.json", [{"model": "opus", "effortLevel": "high"}])
+        second = models.handle({"known": second["known"]}, home=self.home.name, listed=listed("claude", SID))
+        self.assertEqual(second["panes"]["w1:p1"], {"model": "Opus 5.5", "effort": "high"})
         write(path, [said("Set effort level to max (this session only): Maximum capability")])
         third = models.handle({"known": second["known"]}, home=self.home.name, listed=listed("claude", SID))
         self.assertEqual(third["panes"]["w1:p1"], {"model": "Opus 5.5", "effort": "max"})
@@ -91,7 +94,10 @@ class Transcripts(unittest.TestCase):
         self.assertEqual(fresh["panes"], third["panes"])
         write(path, [said("Set model to \x1b[1mOpus 5 (1M context)\x1b[22m for this session only")])
         fourth = models.handle({"known": third["known"]}, home=self.home.name, listed=listed("claude", SID))
-        self.assertEqual(fourth["panes"]["w1:p1"], {"model": "Opus 5 1M", "effort": "max"})
+        self.assertEqual(fourth["panes"]["w1:p1"], {"model": "Opus 5 1M", "effort": "high"})
+        write(path, [claude("claude-opus-5[1m]", "xhigh")])
+        fifth = models.handle({"known": fourth["known"]}, home=self.home.name, listed=listed("claude", SID))
+        self.assertEqual(fifth["panes"]["w1:p1"], {"model": "Opus 5 1M", "effort": "xhigh"})
 
     def test_codex_and_kimi_switches(self):
         codex = self.root / ".codex/sessions/2026/12/04" / ("rollout-2026-12-04T09-00-00-" + SID + ".jsonl")

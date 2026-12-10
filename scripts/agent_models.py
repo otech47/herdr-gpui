@@ -28,6 +28,8 @@ TITLE = re.compile(rb"<title[^>]*>(.*?)</title>", re.I | re.S)
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 SET_MODEL = re.compile(r"<local-command-stdout>Set model to `?([^`\n<]+?)`?(?: and saved| for this session|</)")
 SET_EFFORT = re.compile(r"<local-command-stdout>Set effort level to ([a-z]+)\b")
+# Claude runs at its saved default effort after a model switch, until a reply or an /effort names one.
+SAVED = "<saved>"
 # The files the app shows as a page of the session that linked them.
 PAGES = ("html", "htm", "pdf", "png", "jpg", "jpeg", "webp", "svg", "txt", "md", "markdown")
 
@@ -60,7 +62,7 @@ def switched(row):
     text = ANSI.sub("", text)
     match = SET_MODEL.match(text)
     if match:
-        return match[1].replace(" (default)", "").replace(" (1M context)", " 1M"), None
+        return match[1].replace(" (default)", "").replace(" (1M context)", " 1M"), SAVED
     match = SET_EFFORT.match(text)
     return (None, match[1]) if match else None
 
@@ -272,6 +274,17 @@ def display(model):
     return model
 
 
+def saved_effort(home, env):
+    """The effort level saved in Claude's settings, or an empty string."""
+    base = env.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
+    try:
+        with open(os.path.join(base, "settings.json")) as source:
+            level = json.load(source).get("effortLevel")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return level if isinstance(level, str) else ""
+
+
 def agents(cli):
     result = subprocess.run(cli + ["agent", "list"], capture_output=True, text=True, timeout=10)
     if result.returncode:
@@ -307,7 +320,8 @@ def handle(request, home=None, listed=None):
             continue
         kept[key] = entry
         if entry["model"]:
-            panes[agent["pane_id"]] = {"model": display(entry["model"]), "effort": entry["effort"]}
+            effort = saved_effort(home, env) if entry["effort"] == SAVED else entry["effort"]
+            panes[agent["pane_id"]] = {"model": display(entry["model"]), "effort": effort}
     return {"panes": panes, "reports": reports, "known": kept}
 
 
