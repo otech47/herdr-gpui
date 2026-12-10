@@ -1,9 +1,4 @@
-//! The close pill a row shows once its agent reports its work done. Another
-//! program sets the pane's `close_ready` metadata token to `<seq>` or
-//! `<seq> <note>`, and this app only reads it. The report holds while `seq` is
-//! the agent's current `state_change_seq` and the agent is idle or done, so the
-//! daemon's next state change retires it without anyone clearing it. The
-//! Jarvis phone app reads the token by the same rule.
+//! The close pill for a row whose agent reports its work done. The token is set by another program.
 
 use super::{glyph_width, label_text, row::TAG_SCALE};
 use crate::{HerdrWindow, browser::Pick, config::FontConfig};
@@ -69,9 +64,7 @@ pub(super) fn width(font: &FontConfig) -> f32 {
 }
 
 impl HerdrWindow {
-    /// The pill for `ready`, on the row `key` names. A click asks to close
-    /// `tab` with the confirmation Command-W opens, and a press stays on the
-    /// pill rather than focusing or lifting the row under it.
+    /// The pill for `ready` on row `key`. A click asks to close `tab`, and a press stays on the pill.
     pub(super) fn close_ready_pill(
         &self,
         key: &str,
