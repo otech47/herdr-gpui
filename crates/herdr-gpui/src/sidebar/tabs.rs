@@ -5,6 +5,7 @@
 
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
+    close_ready::{self, CloseReady},
     label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
@@ -189,7 +190,13 @@ impl HerdrWindow {
                 }),
                 ..*row_cx
             };
-            let trailing = Trailing::new(&context);
+            // A tab whose agent reports its work done trades its x for the
+            // close pill, which always asks first.
+            let ready = CloseReady::in_tab(&row.snapshot.agents, &row.tab.tab_id).filter(|_| own);
+            let trailing = match ready {
+                Some(_) => Trailing::wide(&context, close_ready::width(context.font)),
+                None => Trailing::new(&context),
+            };
             let tab_cx = trailing.context(&context);
             let mut line = tab_line(
                 member.map_or(name.as_str(), |m| m.provider),
@@ -254,7 +261,12 @@ impl HerdrWindow {
             .selected(selected)
             .row()
             .when(own, |row| {
-                row.child(trailing.place(self.tab_close_button(&close_id, cx)))
+                row.child(trailing.place(match ready {
+                    Some(ready) => {
+                        self.close_ready_pill(&format!("tab-{id}"), &close_id, ready, cx)
+                    }
+                    None => self.tab_close_button(&close_id, cx),
+                }))
             })
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))
             .when_some(model, |row, model| {

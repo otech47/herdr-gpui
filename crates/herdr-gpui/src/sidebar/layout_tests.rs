@@ -23,6 +23,8 @@ mod agent_models;
 #[cfg(test)]
 mod agent_rows;
 #[cfg(test)]
+mod close_ready;
+#[cfg(test)]
 mod configured_rows;
 #[cfg(test)]
 mod device_footer;

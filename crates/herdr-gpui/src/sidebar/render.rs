@@ -7,6 +7,7 @@ use super::{
     agents::{Indicators, Mark, agent_place, state_label, status_text},
     agents_sort,
     cell::{AgentRow, Cell, Fold, RowContext, RowData, WorkspaceRow, layout_for},
+    close_ready::{self, CloseReady},
     label_text, layout, line_height,
     reorder::{self, Plan},
     row::{RowIcon, RowLift, RowTree},
@@ -529,6 +530,17 @@ impl HerdrWindow {
                     .agent_models
                     .get(&self.endpoints[endpoint_index].connection.target, &id)
                     .map(|model| crate::agent_models::tooltip(None, model, &self.theme));
+                // The close dialog reads the selected device's snapshot, so
+                // only its rows offer the pill, as only its tabs show an x.
+                let ready = CloseReady::of(agent).filter(|_| selected);
+                let trailing = ready.map(|_| Trailing::wide(&row_cx, close_ready::width(font)));
+                let agent_cx = trailing
+                    .as_ref()
+                    .map_or(row_cx, |trailing| trailing.context(&row_cx));
+                let pill = trailing.zip(ready).map(|(trailing, ready)| {
+                    let key = format!("agent-{id}");
+                    trailing.place(self.close_ready_pill(&key, &agent.tab_id, ready, cx))
+                });
                 agents = agents.child(
                     Cell::new(
                         rows,
@@ -550,10 +562,11 @@ impl HerdrWindow {
                             lines,
                             icon_line: None,
                         }),
-                        &row_cx,
+                        &agent_cx,
                     )
                     .selected(selected && agent.focused)
                     .row()
+                    .when_some(pill, |row, pill| row.child(pill))
                     .when(gap > 0., |row| row.mt(px(gap)))
                     .id(SharedString::from(format!("agent-{endpoint_id}-{id}")))
                     .when_some(model, |row, model| {

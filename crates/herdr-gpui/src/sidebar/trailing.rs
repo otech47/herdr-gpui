@@ -6,21 +6,33 @@ use gpui::{Div, Stateful, Styled, px};
 
 pub(super) struct Trailing {
     pub(super) size: f32,
+    width: f32,
     right: f32,
     top: f32,
     reserve: f32,
 }
 
 impl Trailing {
+    /// A square control, as tall as the row's first line allows.
     pub(super) fn new(cx: &RowContext<'_>) -> Self {
         let look = cx.look;
         let line = line_height(cx.font);
         let size = line.min(18.);
         Self {
             size,
+            width: size,
             right: look.content_x(),
             top: look.row_padding() + look.spacing() / 2. + (line - size) / 2.,
             reserve: size + look.density.gap(),
+        }
+    }
+
+    /// A control as tall as the square one and `width` wide.
+    pub(super) fn wide(cx: &RowContext<'_>, width: f32) -> Self {
+        Self {
+            width,
+            reserve: width + cx.look.density.gap(),
+            ..Self::new(cx)
         }
     }
 
@@ -40,6 +52,7 @@ impl Trailing {
             .absolute()
             .right(px(self.right))
             .top(px(self.top))
-            .size(px(self.size))
+            .w(px(self.width))
+            .h(px(self.size))
     }
 }
