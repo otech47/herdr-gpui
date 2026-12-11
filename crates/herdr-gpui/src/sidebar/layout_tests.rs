@@ -24,6 +24,7 @@ mod agent_models;
 mod agent_rows;
 #[cfg(test)]
 mod close_ready;
+mod sidebar_resize;
 #[cfg(test)]
 mod configured_rows;
 #[cfg(test)]
