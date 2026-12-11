@@ -24,5 +24,5 @@ pub(super) fn focused_provider(snapshot: &ClientShellSnapshot) -> Option<Provide
                 .iter()
                 .find(|agent| Some(agent.tab_id.as_str()) == tab)
         })?;
-    registry::find(agent.agent.as_deref()?)
+    registry::for_agent(agent.agent.as_deref()?)
 }

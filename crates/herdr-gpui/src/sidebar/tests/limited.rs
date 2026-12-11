@@ -7,7 +7,12 @@ fn an_agent_is_limited_only_while_it_waits_on_a_used_up_plan(cx: &mut gpui::Test
         let mut view = layout_tests::fixture_window(window, cx);
         view.usage.seed(
             Host::Local,
-            &[("claude", 100.), ("codex", 100.), ("kimi", 99.)],
+            &[
+                ("claude", 100.),
+                ("codex", 100.),
+                ("kimi", 99.),
+                ("antigravity", 100.),
+            ],
         );
         view.endpoints.push(crate::endpoint::Endpoint::new(
             "ssh:test".into(),
@@ -27,6 +32,8 @@ fn an_agent_is_limited_only_while_it_waits_on_a_used_up_plan(cx: &mut gpui::Test
     codex.agent = Some("codex".into());
     let mut kimi = claude.clone();
     kimi.agent = Some("kimi".into());
+    let mut neon = claude.clone();
+    neon.agent = Some("agy".into());
     let mut unknown = claude.clone();
     unknown.agent = None;
     let waiting = [AgentStatus::Idle, AgentStatus::Done, AgentStatus::Unknown];
@@ -36,6 +43,7 @@ fn an_agent_is_limited_only_while_it_waits_on_a_used_up_plan(cx: &mut gpui::Test
             assert_eq!(view.mark(0, Some(&claude), status), Mark::Status(status));
             assert_eq!(view.mark(0, Some(&codex), status), Mark::Limited);
             assert_eq!(view.mark(0, Some(&kimi), status), Mark::Status(status));
+            assert_eq!(view.mark(0, Some(&neon), status), Mark::Limited);
             assert_eq!(view.mark(0, Some(&unknown), status), Mark::Status(status));
             assert_eq!(view.mark(0, None, status), Mark::Status(status));
         }

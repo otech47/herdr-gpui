@@ -249,11 +249,14 @@ impl Usage {
     /// Whether a window of `agent`'s provider on `host` is used up, by the
     /// last reading that answered.
     pub fn limited(&self, host: &Host, agent: &str) -> bool {
+        let Some(provider) = registry::for_agent(agent) else {
+            return false;
+        };
         self.hub.borrow().entries.get(host).is_some_and(|entry| {
             entry
                 .readings
                 .iter()
-                .filter(|reading| reading.provider.id() == agent)
+                .filter(|reading| reading.provider == provider)
                 .filter_map(|reading| reading.report.as_ref())
                 .any(|report| herdr_board::usage::used_up(&report.windows))
         })

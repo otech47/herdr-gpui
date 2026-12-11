@@ -20,6 +20,8 @@ fn the_bar_leads_with_the_focused_panes_agent_else_its_tabs() {
     assert_eq!(lead(&snapshot), None);
     // An agent without a usage provider leaves the bar to the closest limits.
     snapshot.focused_pane_id = Some("w1:p1".into());
+    snapshot.agents[0].agent = Some("agy".into());
+    assert_eq!(lead(&snapshot), Some("antigravity"));
     snapshot.agents[0].agent = Some("mastracode".into());
     assert_eq!(lead(&snapshot), None);
     snapshot.agents[0].agent = None;

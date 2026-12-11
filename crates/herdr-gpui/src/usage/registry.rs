@@ -101,6 +101,14 @@ pub(crate) fn find(id: &str) -> Option<Provider> {
     all().find(|provider| provider.id() == id)
 }
 
+/// The provider whose plan an agent of Herdr's kind `agent` draws on.
+pub(crate) fn for_agent(agent: &str) -> Option<Provider> {
+    find(match agent {
+        "agy" => "antigravity",
+        other => other,
+    })
+}
+
 /// Where `provider` sits in the list, for ordering readings.
 pub(crate) fn position(provider: Provider) -> usize {
     SERVICES
