@@ -2,20 +2,26 @@
 //! The check accepts it and the cross rejects it. The agent's session-title
 //! hook sets the request on the session's Mac and, on the session's next
 //! prompt, applies an accepted title and clears both tokens.
+//!
+//! The refresh icon on a hovered Claude tab asks its agent for a new title.
+//! The hook passes the ask on at the session's next prompt.
 
 use super::{
     cell::RowContext,
+    layout::ROW_GROUP,
     tokens::{ResolvedToken, TextRole, TokenKind},
     trailing::Trailing,
 };
 use crate::{HerdrWindow, config::TokenStyle};
 use gpui::{prelude::*, *};
-use herdr_board::{TITLE_ANSWER, TITLE_REQUEST, agent_token};
+use herdr_board::{TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, agent_token};
 use herdr_client::{ConnectTarget, protocol::ClientShellAgent};
 
 /// The reporter the hook writes under, so it can clear the answer too.
 const SOURCE: &str = "session-title";
 const GAP: f32 = 2.;
+/// How long a click counts as an ask before the device's snapshot shows it.
+const REFRESH_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
@@ -160,6 +166,93 @@ impl HerdrWindow {
             }))
     }
 
+    /// Whether a new title was asked for `agent`, and the hook has not passed
+    /// the ask on to it yet.
+    pub(super) fn title_refresh_pending(&self, endpoint: usize, agent: &ClientShellAgent) -> bool {
+        agent_token(agent, TITLE_REFRESH).is_some()
+            || self
+                .title_refreshes
+                .get(&(self.endpoints[endpoint].id.clone(), agent.pane_id.clone()))
+                .is_some_and(|asked| asked.elapsed() < REFRESH_SETTLE)
+    }
+
+    /// The refresh icon on row `key`, shown while the row is hovered or an
+    /// ask is pending. `fill` is the row's color at rest and hovered, which
+    /// the icon's square paints over the label's end.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn title_refresh_button(
+        &self,
+        key: &str,
+        endpoint: usize,
+        pane: &str,
+        pending: bool,
+        fill: (u32, u32),
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (muted, foreground, surface) =
+            (self.theme.muted, self.theme.foreground, self.theme.surface);
+        let (rest, hovered) = fill;
+        let pressed = crate::config::mix(hovered, foreground, 14);
+        let selector = format!("title-refresh-{key}");
+        let hint: SharedString = if pending {
+            "A new name is offered after your next prompt".into()
+        } else {
+            "Ask for a new name".into()
+        };
+        let pane = pane.to_owned();
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(size))
+            .rounded(px(crate::config::corners::SMALL))
+            .bg(rgb(rest))
+            .when(!pending, |button| button.opacity(0.))
+            .group_hover(ROW_GROUP, move |button| button.bg(rgb(hovered)).opacity(1.))
+            .hover(move |button| button.bg(rgb(pressed)))
+            .cursor_pointer()
+            .child(
+                svg()
+                    .path("icons/refresh.svg")
+                    .size(px(11.))
+                    .text_color(rgb(if pending { foreground } else { muted })),
+            )
+            .tooltip(move |_, cx| {
+                cx.new(|_| crate::usage::Hint {
+                    text: hint.clone(),
+                    foreground,
+                    surface,
+                })
+                .into()
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if !pending {
+                    this.ask_title(endpoint, &pane, cx);
+                }
+            }))
+    }
+
+    fn ask_title(&mut self, endpoint: usize, pane: &str, cx: &mut Context<Self>) {
+        let Some(device) = self.endpoints.get(endpoint) else {
+            return;
+        };
+        send(
+            &device.connection.target,
+            pane,
+            &format!("{TITLE_REFRESH}=asked"),
+        );
+        self.title_refreshes.insert(
+            (device.id.clone(), pane.to_owned()),
+            std::time::Instant::now(),
+        );
+        cx.notify();
+    }
+
     fn answer_title(
         &mut self,
         endpoint: usize,
@@ -171,7 +264,11 @@ impl HerdrWindow {
         let Some(device) = self.endpoints.get(endpoint) else {
             return;
         };
-        send(&device.connection.target, pane, answer);
+        send(
+            &device.connection.target,
+            pane,
+            &format!("{TITLE_ANSWER}={}", answer.word()),
+        );
         self.title_answers.insert(
             (device.id.clone(), pane.to_owned()),
             (title.to_owned(), answer),
@@ -180,8 +277,8 @@ impl HerdrWindow {
     }
 }
 
-/// Writes the answer as a token on the pane, on the device that runs it.
-fn send(target: &ConnectTarget, pane: &str, answer: Answer) {
+/// Writes `token`, `name=value`, on the pane, on the device that runs it.
+fn send(target: &ConnectTarget, pane: &str, token: &str) {
     if cfg!(test) {
         return;
     }
@@ -192,7 +289,6 @@ fn send(target: &ConnectTarget, pane: &str, answer: Answer) {
             return;
         }
     };
-    let token = format!("{TITLE_ANSWER}={}", answer.word());
     let line = crate::teleport::Host::herdr_line(&[
         "pane",
         "report-metadata",
@@ -200,7 +296,7 @@ fn send(target: &ConnectTarget, pane: &str, answer: Answer) {
         "--source",
         SOURCE,
         "--token",
-        &token,
+        token,
     ]);
     let spawned = std::thread::Builder::new()
         .name("herdr-title-answer".into())

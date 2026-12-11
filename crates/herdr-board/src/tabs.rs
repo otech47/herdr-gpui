@@ -177,6 +177,9 @@ pub fn tab_agent<'a>(
 pub const TITLE_REQUEST: &str = "title_request";
 /// The token holding the user's answer to that request, `accept` or `reject`.
 pub const TITLE_ANSWER: &str = "title_answer";
+/// The token the user sets to ask the agent for a new title. The hook clears
+/// it on the session's next prompt, when it passes the ask to the agent.
+pub const TITLE_REFRESH: &str = "title_refresh";
 
 /// The trimmed value of the agent's token `name`, or `None` when it is blank.
 pub fn agent_token<'a>(agent: &'a ClientShellAgent, name: &str) -> Option<&'a str> {

@@ -1,6 +1,7 @@
 //! An agent's title request adds a line to its tab's row naming the title,
 //! with a check and a cross at its end. Either answer removes the line at
-//! once and never navigates to the row under it.
+//! once and never navigates to the row under it. Without a request, a Claude
+//! tab offers a refresh icon that asks its agent for a new title.
 
 use super::*;
 use crate::{
@@ -98,4 +99,54 @@ fn an_answered_request_shows_no_line(cx: &mut gpui::TestAppContext) {
     draw(cx);
     assert!(cx.debug_bounds("title-request-tab-t0").is_none());
     assert_eq!(answered(&view, cx), None);
+}
+
+fn without_request(view: &Entity<HerdrWindow>, cx: &mut gpui::VisualTestContext) {
+    view.update(cx, |view, cx| {
+        let snapshot = Arc::make_mut(view.live.snapshot.as_mut().unwrap());
+        snapshot.agents[0].tokens.clear();
+        cx.notify();
+    });
+    draw(cx);
+}
+
+#[gpui::test]
+fn a_claude_tab_has_a_refresh_icon_left_of_its_close_x(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = fixture(cx);
+    draw(cx);
+    // The rename line has its own controls, so the icon waits for an answer.
+    assert!(cx.debug_bounds("title-refresh-tab-t0").is_none());
+    without_request(&view, cx);
+    let refresh = cx.debug_bounds("title-refresh-tab-t0").unwrap();
+    let close = cx.debug_bounds("tab-close-t0").unwrap();
+    assert!(refresh.right() <= close.left());
+    assert_eq!(refresh.center().y, close.center().y);
+    // Tab t1 runs no agent, so nothing can take a new title there.
+    assert!(cx.debug_bounds("title-refresh-tab-t1").is_none());
+
+    click(cx, "title-refresh-tab-t0");
+    view.read_with(cx, |view, _| {
+        assert!(view.pending_navigation.is_none());
+        let key = (view.endpoints[0].id.clone(), "p0".to_owned());
+        assert!(view.title_refreshes.contains_key(&key));
+    });
+}
+
+#[gpui::test]
+fn an_ask_on_the_device_keeps_the_refresh_icon_pending(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = fixture(cx);
+    without_request(&view, cx);
+    view.update(cx, |view, cx| {
+        let snapshot = Arc::make_mut(view.live.snapshot.as_mut().unwrap());
+        snapshot.agents[0]
+            .tokens
+            .push(("title_refresh".into(), "asked".into()));
+        cx.notify();
+    });
+    draw(cx);
+    view.read_with(cx, |view, _| {
+        let agent = &view.live.snapshot.as_ref().unwrap().agents[0];
+        assert!(view.title_refresh_pending(0, agent));
+    });
+    assert!(cx.debug_bounds("title-refresh-tab-t0").is_some());
 }

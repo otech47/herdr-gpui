@@ -284,6 +284,20 @@ pub(super) struct SidebarLook {
 pub(super) const ROW_GROUP: &str = "sidebar-row";
 
 impl SidebarLook {
+    /// The opaque color a row shows, for a control that covers the end of
+    /// the row's label.
+    pub(super) fn row_fill(&self, selected: bool, hovered: bool, theme: &Theme) -> u32 {
+        let wash =
+            |percent| crate::config::mix(theme.sidebar_background(), theme.foreground, percent);
+        match self.style.highlight() {
+            Highlight::Fill if selected || hovered => theme.active,
+            // The washes `highlight` paints, 0x14 and 0x0d of the foreground.
+            Highlight::Outline if selected => wash(8),
+            Highlight::Outline if hovered => wash(5),
+            _ => theme.sidebar_background(),
+        }
+    }
+
     pub(super) fn inset(&self) -> f32 {
         self.style.row_inset(self.density)
     }

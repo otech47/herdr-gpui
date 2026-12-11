@@ -30,8 +30,8 @@ pub use board::{
 pub use error::{Error, Result};
 pub use mark::{Mark, status_priority, status_symbol, status_text};
 pub use tabs::{
-    ListedTab, Source, TITLE_ANSWER, TITLE_REQUEST, accepted_title, agent_token, listed_tabs,
-    sort_by_attention, tab_agent, tab_title, waiting_elsewhere, waiting_place,
+    ListedTab, Source, TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, accepted_title, agent_token,
+    listed_tabs, sort_by_attention, tab_agent, tab_title, waiting_elsewhere, waiting_place,
     workspace_label_by_id,
 };
 pub use text::{first_text, safe_text};

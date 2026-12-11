@@ -44,6 +44,16 @@ impl Trailing {
         }
     }
 
+    /// A square control just left of this one. It takes no room from the
+    /// label, so it covers the label's end while it shows.
+    pub(super) fn left_of(&self, cx: &RowContext<'_>) -> Self {
+        Self {
+            right: self.right + self.width + cx.look.density.gap() / 2.,
+            reserve: 0.,
+            ..Self::new(cx)
+        }
+    }
+
     /// Whichever of `self` and `other` takes more room from the label.
     pub(super) fn wider<'t>(&'t self, other: &'t Self) -> &'t Self {
         if other.reserve > self.reserve {

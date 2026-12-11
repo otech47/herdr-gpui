@@ -259,6 +259,28 @@ impl HerdrWindow {
                     .active_page_session(cx)
                     .as_ref()
                     .map_or(row.tab.focused, |active| active == &session);
+            let refresh = agent
+                .filter(|agent| {
+                    own && request.is_none() && !carried && agent.agent.as_deref() == Some("claude")
+                })
+                .map(|agent| {
+                    let (look, theme) = (tab_cx.look, &self.theme);
+                    let fill = (
+                        look.row_fill(selected, false, theme),
+                        look.row_fill(selected, true, theme),
+                    );
+                    let pending = self.title_refresh_pending(row.endpoint, agent);
+                    let slot = trailing.left_of(&context);
+                    slot.place(self.title_refresh_button(
+                        &format!("tab-{id}"),
+                        row.endpoint,
+                        &agent.pane_id,
+                        pending,
+                        fill,
+                        slot.size,
+                        cx,
+                    ))
+                });
             let element = Cell::new(
                 rows,
                 RowData::Agent(AgentRow {
@@ -293,6 +315,7 @@ impl HerdrWindow {
                 }))
             })
             .when_some(answer, |row, answer| row.child(answer))
+            .when_some(refresh, |row, refresh| row.child(refresh))
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))
             .when_some(model, |row, model| {
                 row.tooltip(model)
