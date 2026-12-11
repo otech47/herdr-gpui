@@ -266,6 +266,8 @@ pub(crate) struct HerdrWindow {
     /// When this window asked for a new title, by device id and pane, until
     /// the device's snapshot carries the ask.
     pub(crate) title_refreshes: std::collections::HashMap<(String, String), std::time::Instant>,
+    /// What the relaunch countdown's card covers, written by its layout.
+    pub(crate) relaunch_cover: std::rc::Rc<std::cell::Cell<menu::Cover>>,
     pub(crate) agent_sort: preferences::AgentSort,
     /// Whether the user chose the sort with the panel toggle, now or in a
     /// stored session. Until then the daemon's `ui.agent_panel_sort` decides,
@@ -884,6 +886,7 @@ impl HerdrWindow {
             sidebar_modified: false,
             title_answers: Default::default(),
             title_refreshes: Default::default(),
+            relaunch_cover: Default::default(),
             agent_sort: preferences::AgentSort::default(),
             agent_sort_modified: false,
             avatars: None,

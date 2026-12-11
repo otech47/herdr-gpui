@@ -1,5 +1,5 @@
 //! Showing native pages to match what the window draws, and the pictures
-//! covered pages leave while a menu is open.
+//! covered pages leave while a menu or the relaunch countdown is open.
 
 use crate::HerdrWindow;
 #[cfg(any(target_os = "macos", windows))]
@@ -48,8 +48,8 @@ impl HerdrWindow {
     }
 
     /// Shows or hides the native pages to match what the window draws. The
-    /// pages sit above everything GPUI paints, so a page an open menu covers
-    /// steps aside, leaving a picture of itself where it can; a page the menu
+    /// pages sit above everything GPUI paints, so a page an open menu or the
+    /// relaunch countdown's card covers steps aside, leaving a picture of itself where it can; a page the menu
     /// does not reach keeps showing. Returns whether another frame is needed
     /// to settle, while a menu is first laid out or a picture is on its way.
     pub(crate) fn present_browser(&mut self, cx: &mut Context<Self>) -> bool {
@@ -57,18 +57,29 @@ impl HerdrWindow {
         {
             use crate::menu::Cover;
             let live = self.live_pages(cx);
-            if self.menu.page.is_none() {
+            let relaunch = crate::relaunch_notice::Notice::showing(cx);
+            if !relaunch {
+                self.relaunch_cover.set(Cover::Unknown);
+            }
+            if self.menu.page.is_none() && !relaunch {
                 self.browser.frozen.clear();
                 self.browser.pages.present(&live, cx);
                 return false;
             }
-            let cover = self.menu.cover.get();
+            let covers: Vec<Cover> = [
+                self.menu.page.is_some().then(|| self.menu.cover.get()),
+                relaunch.then(|| self.relaunch_cover.get()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
             let bounds = self.browser.page_bounds.borrow().clone();
             let now = std::time::Instant::now();
-            let mut settling = cover == Cover::Unknown;
+            let mut settling = covers.contains(&Cover::Unknown);
             let mut shown = Vec::new();
             for id in live {
-                let covered = cover.covers(bounds.get(&id).copied());
+                let page = bounds.get(&id).copied();
+                let covered = covers.iter().any(|cover| cover.covers(page));
                 if !covered {
                     shown.push(id);
                     continue;

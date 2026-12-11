@@ -793,6 +793,7 @@ impl Render for HerdrWindow {
             .children(crate::relaunch_notice::Notice::render(
                 &self.theme,
                 self.config.ui.size,
+                &self.relaunch_cover,
                 cx,
             ))
             .when(self.menu.page.is_some(), |root| {

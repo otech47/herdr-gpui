@@ -1,11 +1,20 @@
 //! The card every window shows before the app is relaunched: a countdown and
 //! a Cancel button. An agent asks for it through the control socket and
 //! relaunches only when the countdown runs out.
-use crate::config::{Theme, corners};
+use crate::{
+    config::{Theme, corners},
+    menu::Cover,
+};
 use gpui::{prelude::*, *};
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 pub(crate) const MAX_SECONDS: u64 = 30;
+/// Takes in the card's border and the start of its shadow.
+const COVER_MARGIN: f32 = 12.;
 /// "Restarting now" clears itself when no relaunch follows.
 const RESTARTING_FOR: Duration = Duration::from_secs(20);
 
@@ -101,7 +110,24 @@ impl Notice {
         outcome
     }
 
-    pub(crate) fn render(theme: &Theme, size: f32, cx: &App) -> Option<AnyElement> {
+    /// Whether the card shows, in every window.
+    pub(crate) fn showing(cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|notice| {
+            matches!(
+                notice.state,
+                State::Counting { .. } | State::Restarting { .. }
+            )
+        })
+    }
+
+    /// The card, which writes its bounds to `cover`: a report's page sits
+    /// above everything the window draws, so it steps aside for the card.
+    pub(crate) fn render(
+        theme: &Theme,
+        size: f32,
+        cover: &Rc<Cell<Cover>>,
+        cx: &App,
+    ) -> Option<AnyElement> {
         let notice = cx.try_global::<Self>()?;
         let (title, counting) = match notice.state {
             State::Counting { left, .. } => (format!("Restarting Herdr in {left}"), true),
@@ -120,6 +146,15 @@ impl Notice {
             .border_color(rgb(theme.ink(primary)))
             .bg(rgb(theme.surface))
             .shadow_lg()
+            .child({
+                let cover = cover.clone();
+                canvas(
+                    move |bounds, _, _| cover.set(Cover::Panel(bounds.dilate(px(COVER_MARGIN)))),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+            })
             .text_color(rgb(theme.foreground))
             .flex()
             .flex_col()
@@ -176,8 +211,8 @@ impl Notice {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Instant, MAX_SECONDS, Notice, Outcome, RESTARTING_FOR, State};
-    use gpui::{Modifiers, px, size};
+    use super::{Cover, Duration, Instant, MAX_SECONDS, Notice, Outcome, RESTARTING_FOR, State};
+    use gpui::{Modifiers, point, px, size};
 
     #[test]
     fn a_countdown_counts_whole_seconds_then_proceeds() {
@@ -225,6 +260,25 @@ mod tests {
         );
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("relaunch-notice").is_none());
+    }
+
+    #[gpui::test]
+    fn the_card_says_what_it_covers_so_a_report_steps_aside(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(crate::sidebar::layout_tests::fixture_window);
+        cx.simulate_resize(size(px(800.), px(600.)));
+        cx.update(|window, cx| {
+            Notice::start(5, None, cx);
+            window.draw(cx).clear(cx);
+        });
+        assert!(cx.update(|_, cx| Notice::showing(cx)));
+        let Some(card) = cx.debug_bounds("relaunch-notice") else {
+            panic!("the card is not drawn");
+        };
+        let Cover::Panel(covered) = view.read_with(cx, |view, _| view.relaunch_cover.get()) else {
+            panic!("the card did not say what it covers");
+        };
+        assert!(covered.contains(&card.origin) && covered.contains(&card.bottom_right()));
+        assert!(!covered.contains(&point(px(1.), px(1.))));
     }
 
     impl State {
