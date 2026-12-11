@@ -1,5 +1,5 @@
 use super::*;
-use gpui::MouseButton;
+use gpui::{MouseButton, Pixels, Point};
 
 fn drag(cx: &mut gpui::VisualTestContext, from: Point<Pixels>, by: f32) {
     let to = point(from.x + px(by), from.y);
