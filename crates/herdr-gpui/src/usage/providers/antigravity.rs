@@ -16,7 +16,7 @@ use crate::{
     Error, Result,
     usage::{
         model::{Account, Kind, Provider, Report, SESSION, WEEK, Window},
-        probe::{HostPath, Probe},
+        probe::{HostPath, Output, Probe},
         service::{Meta, Service, Setting, Timestamp, json},
         values::invalid,
     },
@@ -25,7 +25,8 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// Runs `$1` in a private empty directory and removes it afterwards.
-const REPORT_SCRIPT: &str = r#"d=$(mktemp -d) || exit 1
+const REPORT_SCRIPT: &str = r#"PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+d=$(mktemp -d) || exit 1
 cd "$d" || exit 1
 # With stdin on /dev/null a signed-out agy waits a minute for a browser
 # sign-in; on an empty pipe it fails at once.
@@ -73,23 +74,32 @@ impl Service for Antigravity {
                 "agy 1.1.11 or later is needed for usage reports",
             )));
         }
-        Some(
-            probe
-                .command(
-                    "/bin/sh",
-                    &["-c", REPORT_SCRIPT, "agy-usage", program.as_str()],
-                    Duration::from_secs(100),
-                )
-                .and_then(|output| {
-                    if output.success {
-                        parse(&output.stdout)
-                    } else {
-                        Err(Error::UsageCommand(
-                            "agy could not report usage; run agy to sign in",
-                        ))
-                    }
-                }),
-        )
+        let args = ["-c", REPORT_SCRIPT, "agy-usage", program.as_str()];
+        let report = probe
+            .command("/bin/sh", &args, REPORT_TIMEOUT)
+            .and_then(report_of);
+        // agy keeps its sign-in in the login keychain, which is locked over SSH.
+        if report.is_err() && probe.is_remote() && probe.is_macos() {
+            let desktop = probe
+                .desktop_command("/bin/sh", &args, REPORT_TIMEOUT)
+                .and_then(report_of);
+            if desktop.is_ok() {
+                return Some(desktop);
+            }
+        }
+        Some(report)
+    }
+}
+
+const REPORT_TIMEOUT: Duration = Duration::from_secs(100);
+
+fn report_of(output: Output) -> Result<Report> {
+    if output.success {
+        parse(&output.stdout)
+    } else {
+        Err(Error::UsageCommand(
+            "agy could not report usage; run agy to sign in",
+        ))
     }
 }
 

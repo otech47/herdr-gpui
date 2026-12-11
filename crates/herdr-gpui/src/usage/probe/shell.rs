@@ -49,26 +49,30 @@ herdr_xml() {
     printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 herdr_desktop_security() {
-    herdr_uid=$(id -u)
     herdr_tool=$(command -v security) || return 1
+    herdr_desktop 10 "$herdr_tool" "$@"
+}
+herdr_desktop() {
+    herdr_seconds=$1
+    shift
+    herdr_uid=$(id -u)
     launchctl print "gui/$herdr_uid" >/dev/null 2>&1 || return 1
-    herdr_dir=$(mktemp -d "${TMPDIR:-/tmp}/herdr-keychain.XXXXXX") || return 1
-    herdr_label="dev.herdr.keychain.${herdr_dir##*.}"
+    herdr_dir=$(mktemp -d "${TMPDIR:-/tmp}/herdr-desktop.XXXXXX") || return 1
+    herdr_label="dev.herdr.desktop.${herdr_dir##*.}"
     if ! mkfifo -m 600 "$herdr_dir/out"; then
         rm -rf "$herdr_dir"
         return 1
     fi
     {
         printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
-        printf '<key>Label</key><string>%s</string>' "$herdr_label"
-        printf '<key>ProgramArguments</key><array><string>%s</string>' "$(herdr_xml "$herdr_tool")"
+        printf '<key>Label</key><string>%s</string><key>ProgramArguments</key><array>' "$herdr_label"
         for herdr_arg in "$@"; do printf '<string>%s</string>' "$(herdr_xml "$herdr_arg")"; done
         printf '</array><key>StandardOutPath</key><string>%s</string>' "$(herdr_xml "$herdr_dir/out")"
         printf '%s\n' '<key>StandardErrorPath</key><string>/dev/null</string><key>RunAtLoad</key><true/></dict></plist>'
     } >"$herdr_dir/job.plist"
     cat "$herdr_dir/out" &
     herdr_reader=$!
-    ( sleep 10; kill "$herdr_reader" ) >/dev/null 2>&1 &
+    ( sleep "$herdr_seconds"; kill "$herdr_reader" ) >/dev/null 2>&1 &
     herdr_timer=$!
     if launchctl bootstrap "gui/$herdr_uid" "$herdr_dir/job.plist" >/dev/null 2>&1; then
         wait "$herdr_reader"

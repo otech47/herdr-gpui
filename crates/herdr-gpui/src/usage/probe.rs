@@ -604,6 +604,32 @@ impl<'a> Probe<'a> {
         }
     }
 
+    /// `program` run in the remote host's logged-in desktop session, where
+    /// the login keychain is unlocked, as it is not over SSH. `program` is an
+    /// absolute path, since that session's PATH holds only system directories.
+    pub fn desktop_command(
+        &mut self,
+        program: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<Output> {
+        let Exec::Remote(shell) = self.exec else {
+            return Err(Error::UsageUnreachable);
+        };
+        shell.run(
+            &format!(
+                "herdr_desktop {} {} {}",
+                timeout.as_secs().max(1),
+                quote(program),
+                args.iter()
+                    .map(|arg| quote(arg))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            timeout + Duration::from_secs(5),
+        )
+    }
+
     /// The Cookie header for a web sign-in: the `cookie` setting when set,
     /// else, on this machine and only for providers the config asked for,
     /// the named cookies for `domains` from Chrome or Safari.
