@@ -757,36 +757,6 @@ impl HerdrWindow {
             })
             .child(self.render_device_footer(cx))
             .child(
-                div()
-                    .id("sidebar-resize")
-                    .debug_selector(|| "sidebar-resize".into())
-                    .absolute()
-                    .right_0()
-                    .top_0()
-                    .h_full()
-                    .w(px(6.))
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .hover(|s| s.bg(rgba(crate::panel_resize::RESIZE_HOVER)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.sidebar_modified = true;
-                            if event.click_count == 2 {
-                                this.sidebar_drag = None;
-                                this.sidebar_width = None;
-                                this.save_sidebar_width();
-                            } else {
-                                this.sidebar_drag = Some(SidebarDrag::Width {
-                                    start: f32::from(event.position.x),
-                                    width,
-                                });
-                            }
-                            cx.notify();
-                        }),
-                    ),
-            )
-            .child(
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {

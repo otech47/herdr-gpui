@@ -71,10 +71,14 @@ impl Render for HerdrWindow {
         self.cell_width = self.painter.borrow_mut().cell_width(&font, window, cx);
         // Registers the window for surface-only redraws; see `redraw_terminal`.
         self.surface_signal.read(cx);
-        let sidebar = self
-            .sidebar_mode()
-            .width(self.sidebar_width, f32::from(window.viewport_size().width))
-            .map(|width| crate::sidebar::cached_view(&self.sidebar_view, width));
+        let sidebar_mode = self.sidebar_mode();
+        let sidebar_column =
+            sidebar_mode.width(self.sidebar_width, f32::from(window.viewport_size().width));
+        let resize_edge = sidebar_column
+            .filter(|_| sidebar_mode == crate::sidebar::SidebarMode::Expanded)
+            .map(|width| self.sidebar_resize_edge(width, cx));
+        let sidebar =
+            sidebar_column.map(|width| crate::sidebar::cached_view(&self.sidebar_view, width));
         // Paints the frame on screen, which during a focus change is the one
         // presented before it: the terminal area never blanks between two
         // projections. What the client knows to be current stays in `live`.
@@ -757,6 +761,7 @@ impl Render for HerdrWindow {
             .child(
                 div()
                     .debug_selector(|| "window-body".into())
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_h_0()
@@ -775,7 +780,8 @@ impl Render for HerdrWindow {
                             .child(content)
                             .children(self.render_notices(cx))
                             .child(self.render_status_bar(cx)),
-                    ),
+                    )
+                    .children(resize_edge),
             )
             .when(merged, |root| root.children(self.render_worktree_banner()))
             .children(self.render_toasts(window, cx))

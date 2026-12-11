@@ -15,6 +15,7 @@ pub(crate) mod preview;
 mod rail;
 mod render;
 mod reorder;
+mod resize_edge;
 mod row;
 mod sections;
 mod tab_reorder;
