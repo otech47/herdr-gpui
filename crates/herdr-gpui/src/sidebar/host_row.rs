@@ -1,10 +1,11 @@
-//! A device's row in the spaces list: its fold arrow, name, load and status.
+//! A device's row in the spaces list: its fold arrow, name, load, screen
+//! link and status.
 
 use super::{
     HOST_ARROW_WIDTH, HOST_GAP, STATUS_WIDTH, cell::RowState, label_text, layout::SidebarLook,
-    line_height, row::removing_dot,
+    line_height, rail::Hint, row::removing_dot,
 };
-use crate::HerdrWindow;
+use crate::{HerdrWindow, config::Theme};
 use gpui::{prelude::*, *};
 
 impl HerdrWindow {
@@ -55,8 +56,11 @@ impl HerdrWindow {
                 super::metrics::glyph_width(font) * load_size / font.size,
             )
         });
-        let label_width =
-            (name_room - load_view.as_ref().map_or(-HOST_GAP, |(width, _)| *width)).max(0.);
+        let screen = self.config.device_screen(&endpoint.id).cloned();
+        let label_width = (name_room
+            - load_view.as_ref().map_or(-HOST_GAP, |(width, _)| *width)
+            - screen.as_ref().map_or(0., |_| load_size + HOST_GAP))
+        .max(0.);
         div()
             .id(SharedString::from(format!("host-{endpoint_id}")))
             .debug_selector(|| format!("host-{endpoint_id}"))
@@ -158,6 +162,9 @@ impl HerdrWindow {
                                 .tooltip_show_delay(std::time::Duration::ZERO),
                         )
                     })
+                    .when_some(screen, |row, url| {
+                        row.child(screen_link(&endpoint_id, url, load_size, theme))
+                    })
                     .child(
                         div()
                             .debug_selector(|| format!("host-status-{endpoint_id}"))
@@ -176,4 +183,33 @@ impl HerdrWindow {
                 window.focus(&this.focus, cx);
             }))
     }
+}
+
+/// The icon that opens a device's screen, such as a `vnc://` address in
+/// macOS Screen Sharing. A press on it leaves the row's selection alone.
+fn screen_link(endpoint_id: &str, url: url::Url, size: f32, theme: &Theme) -> Stateful<Div> {
+    let id = format!("host-screen-{endpoint_id}");
+    let selector = id.clone();
+    let wash = rgba((theme.foreground << 8) | 0x24);
+    div()
+        .id(SharedString::from(id))
+        .debug_selector(move || selector.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(crate::config::corners::SMALL))
+        .hover(move |link| link.bg(wash))
+        .child(
+            svg()
+                .path("icons/screen.svg")
+                .size(px(size))
+                .text_color(rgb(theme.muted)),
+        )
+        .tooltip(Hint::new(theme).with(format!("Screen Sharing\n{url}")))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            cx.open_url(url.as_str());
+        })
 }

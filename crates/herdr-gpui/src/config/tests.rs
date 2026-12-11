@@ -3,6 +3,7 @@ use anyhow::Context as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod default_fonts;
+mod device_screens;
 mod discovery;
 mod fonts;
 mod github;

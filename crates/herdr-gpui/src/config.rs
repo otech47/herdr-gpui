@@ -211,10 +211,23 @@ pub(crate) enum KeybindingSource {
 }
 
 /// One `[devices.<profile-id>]` table.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub(crate) struct DeviceSettings {
     pub(crate) keybindings: KeybindingSource,
+    /// The address of the device's screen, such as `vnc://host` for macOS
+    /// Screen Sharing, opened from an icon on the device's sidebar row.
+    #[serde(deserialize_with = "screen_url")]
+    pub(crate) screen: Option<url::Url>,
+}
+
+fn screen_url<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<url::Url>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    url::Url::parse(text.trim())
+        .map(Some)
+        .map_err(|error| serde::de::Error::custom(format!("screen {text:?}: {error}")))
 }
 
 impl Config {
@@ -225,6 +238,14 @@ impl Config {
             .and_then(|profile| self.devices.get(profile))
             .map(|device| device.keybindings)
             .unwrap_or_default()
+    }
+
+    /// The screen address a saved device's row opens. Local and explicit
+    /// sockets are not saved devices, so they have none.
+    pub(crate) fn device_screen(&self, endpoint_id: &str) -> Option<&url::Url> {
+        crate::endpoint::saved_profile_id(endpoint_id)
+            .and_then(|profile| self.devices.get(profile))
+            .and_then(|device| device.screen.as_ref())
     }
 }
 

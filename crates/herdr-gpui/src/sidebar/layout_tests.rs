@@ -49,6 +49,8 @@ mod probes;
 #[cfg(test)]
 mod row_drag;
 #[cfg(test)]
+mod screen_link;
+#[cfg(test)]
 mod sections;
 #[cfg(test)]
 mod selection_scroll;

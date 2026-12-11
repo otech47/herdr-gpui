@@ -525,20 +525,20 @@ pub(super) fn describe(
 type Tooltip = Box<dyn Fn(&mut Window, &mut App) -> AnyView>;
 
 #[derive(Clone, Copy)]
-struct Hint {
+pub(super) struct Hint {
     foreground: u32,
     surface: u32,
 }
 
 impl Hint {
-    fn new(theme: &Theme) -> Self {
+    pub(super) fn new(theme: &Theme) -> Self {
         Self {
             foreground: theme.foreground,
             surface: theme.surface,
         }
     }
 
-    fn with(
+    pub(super) fn with(
         self,
         text: impl Into<SharedString>,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {

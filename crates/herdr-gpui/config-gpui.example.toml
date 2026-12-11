@@ -200,8 +200,11 @@ project_roots = []
 # "server" uses the [keys] profile that device's Herdr publishes instead, like
 # `herdr --remote-keybindings server`; [keybindings] still apply on top. Keyed
 # by catalog ID; a device's right-click menu toggles it.
+# `screen` puts an icon on the device's sidebar row that opens the address,
+# such as vnc://host for macOS Screen Sharing.
 # [devices.0123456789abcdef0123456789abcdef]
 # keybindings = "server"
+# screen = "vnc://studio.example"
 
 # Chords that start an agent session on a device of your choice. With a saved
 # SSH device enabled the key opens a prompt listing this computer and every
