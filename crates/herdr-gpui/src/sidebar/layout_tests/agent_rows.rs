@@ -242,8 +242,12 @@ fn the_agents_header_toggles_between_grouped_and_priority(cx: &mut gpui::TestApp
     let (first, second) = ("row-agent-p0", "row-agent-p1");
     let sort = cx.debug_bounds("agents-sort").unwrap();
     let header = cx.debug_bounds("sidebar").unwrap();
-    // The label ends at the sidebar's inner edge, opposite the "agents" title.
-    assert_eq!(sort.right(), header.right() - px(13.));
+    // The label's text ends at the sidebar's inner edge, opposite the "agents"
+    // title, with its hover background reaching past it.
+    assert_eq!(
+        sort.right() - px(crate::sidebar::control::PAD_X),
+        header.right() - px(13.)
+    );
     for (expected, top) in [(AgentSort::Grouped, first), (AgentSort::Priority, second)] {
         cx.update(|_, cx| {
             assert_eq!(view.read(cx).agent_sort, expected);

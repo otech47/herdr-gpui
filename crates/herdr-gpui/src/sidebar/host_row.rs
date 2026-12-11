@@ -204,23 +204,25 @@ impl HerdrWindow {
 /// The icon that opens a device's screen, such as a `vnc://` address in
 /// macOS Screen Sharing. A press on it leaves the row's selection alone.
 pub(super) fn screen_link(id: String, url: url::Url, size: f32, theme: &Theme) -> Stateful<Div> {
-    let selector = id.clone();
+    let (selector, group) = (id.clone(), id.clone());
     let wash = rgba((theme.foreground << 8) | 0x24);
     div()
         .id(SharedString::from(id))
         .debug_selector(move || selector.clone())
+        .group(SharedString::from(group.clone()))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(crate::config::corners::SMALL))
+        .cursor_pointer()
         .hover(move |link| link.bg(wash))
-        .child(
-            svg()
-                .path("icons/screen.svg")
-                .size(px(size))
-                .text_color(rgb(theme.muted)),
-        )
+        .child(super::control::icon(
+            "icons/screen.svg",
+            size,
+            &group,
+            theme,
+        ))
         .tooltip(Hint::new(theme).with(format!("Screen Sharing\n{url}")))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, _, cx| {

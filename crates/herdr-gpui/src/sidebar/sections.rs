@@ -41,26 +41,27 @@ impl HerdrWindow {
         header_shell(label, font, theme, look)
             .justify_between()
             .child(
-                div()
-                    .id(SharedString::from(format!("section-toggle-{label}")))
-                    .debug_selector(|| format!("section-toggle-{label}"))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .hover(|s| s.text_color(rgb(theme.foreground)))
-                    // Layout tests pin the label's left edge to the rows' status dots.
-                    .child(
-                        div()
-                            .debug_selector(|| format!("header-label-{label}"))
-                            .child(label_text(&look.header_label(label))),
-                    )
-                    .child(div().flex_none().child(label_text(if folded {
-                        "\u{25b8}"
-                    } else {
-                        "\u{25be}"
-                    })))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(section, cx))),
+                super::control::text_control(
+                    div()
+                        .id(SharedString::from(format!("section-toggle-{label}")))
+                        .debug_selector(|| format!("section-toggle-{label}")),
+                    theme,
+                )
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                // Layout tests pin the label's left edge to the rows' status dots.
+                .child(
+                    div()
+                        .debug_selector(|| format!("header-label-{label}"))
+                        .child(label_text(&look.header_label(label))),
+                )
+                .child(div().flex_none().child(label_text(if folded {
+                    "\u{25b8}"
+                } else {
+                    "\u{25be}"
+                })))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(section, cx))),
             )
             .children(controls)
     }
@@ -168,26 +169,24 @@ impl HerdrWindow {
             .text_color(rgb(theme.muted))
             .gap(px(20.))
             .child(
-                div()
-                    .id("new-workspace")
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(theme.foreground)))
+                super::control::text_control(div().id("new-workspace"), theme)
                     .child("new")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.command(Command::Workspace, window, cx)
                     })),
             )
             .child(
-                div()
-                    .id("sidebar-menu")
-                    .debug_selector(|| "sidebar-menu".into())
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(theme.foreground)))
-                    .child(label_text("menu"))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        this.menu.anchor = event.position();
-                        this.open_menu(window, cx);
-                    })),
+                super::control::text_control(
+                    div()
+                        .id("sidebar-menu")
+                        .debug_selector(|| "sidebar-menu".into()),
+                    theme,
+                )
+                .child(label_text("menu"))
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    this.menu.anchor = event.position();
+                    this.open_menu(window, cx);
+                })),
             )
     }
 
@@ -200,10 +199,7 @@ impl HerdrWindow {
             .gap(px(20.))
             .text_color(rgb(theme.muted))
             .child(
-                div()
-                    .id("sidebar-menu-top")
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(theme.foreground)))
+                super::control::text_control(div().id("sidebar-menu-top"), theme)
                     .child(label_text("menu"))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                         this.menu.anchor = event.position();

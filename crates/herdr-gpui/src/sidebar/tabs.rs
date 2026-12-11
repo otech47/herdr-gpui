@@ -6,7 +6,7 @@
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
     close_ready::{self, CloseReady},
-    label_text,
+    control, label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
     tab_reorder::row_key,
@@ -383,70 +383,76 @@ impl HerdrWindow {
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(control::GAP))
                 .text_color(rgb(muted))
                 .child(
-                    div()
-                        .id("sidebar-new-tab")
-                        .debug_selector(|| "sidebar-new-tab".into())
-                        .cursor_pointer()
-                        .hover(move |s| s.text_color(rgb(foreground)))
-                        .child(label_text("new tab"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.command(crate::Command::Tab, window, cx);
-                        })),
+                    control::text_control(
+                        div()
+                            .id("sidebar-new-tab")
+                            .debug_selector(|| "sidebar-new-tab".into()),
+                        &self.theme,
+                    )
+                    .child(label_text("new tab"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.command(crate::Command::Tab, window, cx);
+                    })),
                 )
                 .child(
-                    div()
-                        .id("open-agent-session")
-                        .debug_selector(|| "open-agent-session".into())
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .child(label_text("sessions"))
-                        .tooltip(move |_, cx| {
-                            cx.new(|_| crate::usage::Hint {
-                                text: "Open an agent session".into(),
-                                foreground,
-                                surface,
-                            })
-                            .into()
+                    control::text_control(
+                        div()
+                            .id("open-agent-session")
+                            .debug_selector(|| "open-agent-session".into()),
+                        &self.theme,
+                    )
+                    .flex()
+                    .items_center()
+                    .child(label_text("sessions"))
+                    .tooltip(move |_, cx| {
+                        cx.new(|_| crate::usage::Hint {
+                            text: "Open an agent session".into(),
+                            foreground,
+                            surface,
                         })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.open_agent_sessions(window, cx);
-                        })),
+                        .into()
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_agent_sessions(window, cx);
+                    })),
                 )
                 .child(
-                    div()
-                        .id("tabs-options")
-                        .debug_selector(|| "tabs-options".into())
-                        .size(px(20.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(crate::config::corners::SMALL))
-                        .cursor_pointer()
-                        .hover(move |s| s.text_color(rgb(foreground)))
-                        .child(
-                            svg()
-                                .path("icons/settings.svg")
-                                .size(px(12.))
-                                .text_color(rgb(muted)),
-                        )
-                        .tooltip(move |_, cx| {
-                            cx.new(|_| crate::usage::Hint {
-                                text: "Tab order and device grouping".into(),
-                                foreground,
-                                surface,
-                            })
-                            .into()
+                    control::icon_control(
+                        div()
+                            .id("tabs-options")
+                            .debug_selector(|| "tabs-options".into()),
+                        &self.theme,
+                    )
+                    .group("tabs-options")
+                    .size(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(control::icon(
+                        "icons/sliders.svg",
+                        12.,
+                        "tabs-options",
+                        &self.theme,
+                    ))
+                    .tooltip(move |_, cx| {
+                        cx.new(|_| crate::usage::Hint {
+                            text: "Tab order and device grouping".into(),
+                            foreground,
+                            surface,
                         })
-                        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                        .into()
+                    })
+                    .on_click(cx.listener(
+                        |this, event: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.open_tabs_options(event.position(), window, cx);
-                        })),
+                        },
+                    )),
                 )
                 .into_any_element(),
         )

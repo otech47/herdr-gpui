@@ -4,6 +4,7 @@
 mod agents;
 mod cell;
 mod close_ready;
+mod control;
 mod host_row;
 mod hover;
 mod layout;

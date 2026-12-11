@@ -73,15 +73,13 @@ pub(super) fn agents_sort(window: &HerdrWindow, cx: &mut Context<HerdrWindow>) -
         .truncate()
         .text_color(rgb(theme.muted))
         .when(view.is_none(), |sort| {
-            sort.cursor_pointer()
-                .hover(|style| style.text_color(rgb(theme.foreground)))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.agent_sort = this.agent_sort.toggled();
-                    this.agent_sort_modified = true;
-                    this.save_chrome();
-                    cx.notify();
-                }))
+            super::control::text_control(sort, theme).on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.agent_sort = this.agent_sort.toggled();
+                this.agent_sort_modified = true;
+                this.save_chrome();
+                cx.notify();
+            }))
         })
         .child(label_text(&label))
 }
