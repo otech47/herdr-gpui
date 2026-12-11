@@ -3,8 +3,8 @@
 //! hook sets the request on the session's Mac and, on the session's next
 //! prompt, applies an accepted title and clears both tokens.
 //!
-//! The refresh icon on a hovered Claude tab asks its agent for a new title.
-//! The hook passes the ask on at the session's next prompt.
+//! The refresh icon on a hovered Claude tab has the session-title script on
+//! the session's Mac name the session, and offers that name the same way.
 
 use super::{
     cell::RowContext,
@@ -12,10 +12,11 @@ use super::{
     tokens::{ResolvedToken, TextRole, TokenKind},
     trailing::Trailing,
 };
+use crate::teleport::Host;
 use crate::{HerdrWindow, config::TokenStyle};
 use gpui::{prelude::*, *};
 use herdr_board::{TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, agent_token};
-use herdr_client::{ConnectTarget, protocol::ClientShellAgent};
+use herdr_client::{ConnectTarget, protocol::ClientShellAgent, shell_quote};
 
 /// The reporter the hook writes under, so it can clear the answer too.
 const SOURCE: &str = "session-title";
@@ -166,8 +167,7 @@ impl HerdrWindow {
             }))
     }
 
-    /// Whether a new title was asked for `agent`, and the hook has not passed
-    /// the ask on to it yet.
+    /// Whether the session-title script is naming `agent`'s session.
     pub(super) fn title_refresh_pending(&self, endpoint: usize, agent: &ClientShellAgent) -> bool {
         agent_token(agent, TITLE_REFRESH).is_some()
             || self
@@ -196,9 +196,9 @@ impl HerdrWindow {
         let pressed = crate::config::mix(hovered, foreground, 14);
         let selector = format!("title-refresh-{key}");
         let hint: SharedString = if pending {
-            "A new name is offered after your next prompt".into()
+            "Finding a new name".into()
         } else {
-            "Ask for a new name".into()
+            "Suggest a new name".into()
         };
         let pane = pane.to_owned();
         div()
@@ -232,20 +232,19 @@ impl HerdrWindow {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 if !pending {
-                    this.ask_title(endpoint, &pane, cx);
+                    this.refresh_title(endpoint, &pane, cx);
                 }
             }))
     }
 
-    fn ask_title(&mut self, endpoint: usize, pane: &str, cx: &mut Context<Self>) {
+    fn refresh_title(&mut self, endpoint: usize, pane: &str, cx: &mut Context<Self>) {
         let Some(device) = self.endpoints.get(endpoint) else {
             return;
         };
-        send(
-            &device.connection.target,
-            pane,
-            &format!("{TITLE_REFRESH}=asked"),
-        );
+        let pane_id = pane.to_owned();
+        on_device(&device.connection.target, "a title refresh", move |host| {
+            refresh_line(&pane_id, host.session())
+        });
         self.title_refreshes.insert(
             (device.id.clone(), pane.to_owned()),
             std::time::Instant::now(),
@@ -279,34 +278,69 @@ impl HerdrWindow {
 
 /// Writes `token`, `name=value`, on the pane, on the device that runs it.
 fn send(target: &ConnectTarget, pane: &str, token: &str) {
+    let (pane, token) = (pane.to_owned(), token.to_owned());
+    on_device(target, "a title answer", move |_| {
+        Host::herdr_line(&[
+            "pane",
+            "report-metadata",
+            &pane,
+            "--source",
+            SOURCE,
+            "--token",
+            &token,
+        ])
+    });
+}
+
+/// The script line that has the device's session-title script name the
+/// session in `pane` and offer the name as a title request.
+fn refresh_line(pane: &str, session: Option<&str>) -> String {
+    let session = session
+        .map(|session| format!(" --session {}", shell_quote(session)))
+        .unwrap_or_default();
+    format!(
+        "python3 \"$HOME/.agents/hooks/session-title.py\" refresh {}{session}\n",
+        shell_quote(pane)
+    )
+}
+
+/// Runs the script `body` builds on the device behind `target`, off the UI
+/// thread. `what` names the job in the log when it fails.
+fn on_device(
+    target: &ConnectTarget,
+    what: &'static str,
+    body: impl FnOnce(&Host) -> String + Send + 'static,
+) {
     if cfg!(test) {
         return;
     }
-    let host = match crate::teleport::Host::new(target) {
+    let host = match Host::new(target) {
         Ok(host) => host,
         Err(error) => {
-            tracing::warn!(category = "title-request", %error, "cannot reach the device to answer a title request");
+            tracing::warn!(category = "title-request", %error, "cannot reach the device for {what}");
             return;
         }
     };
-    let line = crate::teleport::Host::herdr_line(&[
-        "pane",
-        "report-metadata",
-        pane,
-        "--source",
-        SOURCE,
-        "--token",
-        token,
-    ]);
     let spawned = std::thread::Builder::new()
-        .name("herdr-title-answer".into())
+        .name("herdr-title-request".into())
         .spawn(move || {
             let cancelled = std::sync::atomic::AtomicBool::new(false);
-            if let Err(error) = host.capture(&line, &cancelled) {
-                tracing::warn!(category = "title-request", %error, "could not send a title answer");
+            if let Err(error) = host.capture(&body(&host), &cancelled) {
+                tracing::warn!(category = "title-request", %error, "could not run {what}");
             }
         });
     if let Err(error) = spawned {
-        tracing::warn!(category = "title-request", %error, "could not start a title answer");
+        tracing::warn!(category = "title-request", %error, "could not start {what}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_refresh_line_names_the_pane_and_the_herdr_session() {
+        let line = super::refresh_line("w2:p6", Some("work"));
+        assert!(line.starts_with("python3 \"$HOME/.agents/hooks/session-title.py\" refresh "));
+        assert!(line.contains("w2:p6") && line.contains("--session") && line.contains("work"));
+        assert!(!super::refresh_line("w2:p6", None).contains("--session"));
     }
 }
