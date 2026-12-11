@@ -24,7 +24,6 @@ mod agent_models;
 mod agent_rows;
 #[cfg(test)]
 mod close_ready;
-mod sidebar_resize;
 #[cfg(test)]
 mod configured_rows;
 #[cfg(test)]
@@ -57,6 +56,7 @@ mod sections;
 mod selection_scroll;
 #[cfg(test)]
 mod sidebar_cache;
+mod sidebar_resize;
 #[cfg(test)]
 mod sidebar_tabs;
 #[cfg(test)]
