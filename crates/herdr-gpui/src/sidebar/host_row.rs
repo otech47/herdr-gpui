@@ -3,10 +3,11 @@
 
 use super::{
     HOST_ARROW_WIDTH, HOST_GAP, STATUS_WIDTH, cell::RowState, label_text, layout::SidebarLook,
-    line_height, rail::Hint, row::removing_dot,
+    line_height, metrics::glyph_width, rail::Hint, row::removing_dot,
 };
 use crate::{HerdrWindow, config::Theme};
 use gpui::{prelude::*, *};
+use unicode_width::UnicodeWidthStr;
 
 impl HerdrWindow {
     pub(super) fn host_row(
@@ -53,14 +54,23 @@ impl HerdrWindow {
                 reading,
                 theme,
                 load_size,
-                super::metrics::glyph_width(font) * load_size / font.size,
+                glyph_width(font) * load_size / font.size,
             )
         });
         let screen = self.config.device_screen(&endpoint.id).cloned();
-        let label_width = (name_room
+        // The icon and the spacer after it each take a gap.
+        let label_room = (name_room
             - load_view.as_ref().map_or(-HOST_GAP, |(width, _)| *width)
-            - screen.as_ref().map_or(0., |_| load_size + HOST_GAP))
+            - screen.as_ref().map_or(0., |_| load_size + 2. * HOST_GAP))
         .max(0.);
+        // A screen icon follows the name, so the name takes only its own width.
+        let label_width = if screen.is_some() {
+            (endpoint.label.width() as f32 * glyph_width(font))
+                .ceil()
+                .min(label_room)
+        } else {
+            label_room
+        };
         div()
             .id(SharedString::from(format!("host-{endpoint_id}")))
             .debug_selector(|| format!("host-{endpoint_id}"))
@@ -147,6 +157,15 @@ impl HerdrWindow {
                                     .child(label_text(&endpoint.label)),
                             ),
                     )
+                    .when_some(screen, |row, url| {
+                        row.child(screen_link(
+                            format!("host-screen-{endpoint_id}"),
+                            url,
+                            load_size,
+                            theme,
+                        ))
+                        .child(div().flex_1())
+                    })
                     .when_some(load_view, |row, (_, view)| {
                         row.child(
                             div()
@@ -161,9 +180,6 @@ impl HerdrWindow {
                                 ))
                                 .tooltip_show_delay(std::time::Duration::ZERO),
                         )
-                    })
-                    .when_some(screen, |row, url| {
-                        row.child(screen_link(&endpoint_id, url, load_size, theme))
                     })
                     .child(
                         div()
@@ -187,8 +203,7 @@ impl HerdrWindow {
 
 /// The icon that opens a device's screen, such as a `vnc://` address in
 /// macOS Screen Sharing. A press on it leaves the row's selection alone.
-fn screen_link(endpoint_id: &str, url: url::Url, size: f32, theme: &Theme) -> Stateful<Div> {
-    let id = format!("host-screen-{endpoint_id}");
+pub(super) fn screen_link(id: String, url: url::Url, size: f32, theme: &Theme) -> Stateful<Div> {
     let selector = id.clone();
     let wash = rgba((theme.foreground << 8) | 0x24);
     div()

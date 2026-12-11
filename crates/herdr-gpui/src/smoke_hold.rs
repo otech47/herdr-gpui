@@ -111,8 +111,17 @@ fn populate(this: &mut HerdrWindow, view: TabsView) -> Result<()> {
     this.monitoring
         .seed(Host::Local, watchers(&[("t1", "claude")]));
 
+    // A saved device's catalog id, so its row shows the screen icon.
+    let mini = "0123456789abcdef0123456789abcdef";
+    this.config.devices.insert(
+        mini.into(),
+        crate::config::DeviceSettings {
+            screen: url::Url::parse("vnc://mini.example").ok(),
+            ..Default::default()
+        },
+    );
     let mut remote = Endpoint::new(
-        "ssh:mini".into(),
+        format!("ssh:{mini}"),
         "Mini".into(),
         ConnectTarget::Ssh {
             target: "unused".into(),

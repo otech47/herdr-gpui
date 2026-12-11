@@ -129,6 +129,7 @@ impl HerdrWindow {
                 elements.push(tab_group_line(
                     &endpoint.id,
                     &endpoint.label,
+                    self.config.device_screen(&endpoint.id).cloned(),
                     content_x,
                     row_cx,
                 ));
@@ -458,17 +459,31 @@ impl HerdrWindow {
 fn tab_group_line(
     endpoint_id: &str,
     label: &str,
+    screen: Option<url::Url>,
     content_x: f32,
     row_cx: &RowContext<'_>,
 ) -> AnyElement {
     let selector = format!("tabs-group-{endpoint_id}");
+    // The same size as the icon on the device row.
+    let icon = (row_cx.font.size * 0.85).round();
     div()
         .debug_selector(move || selector.clone())
         .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(super::HOST_GAP))
         .px(px(content_x))
         .pt(px(row_cx.look.density.gap()))
         .text_color(rgb(row_cx.theme.muted))
         .child(label_text(label))
+        .when_some(screen, |line, url| {
+            line.child(super::host_row::screen_link(
+                format!("tabs-screen-{endpoint_id}"),
+                url,
+                icon,
+                row_cx.theme,
+            ))
+        })
         .into_any_element()
 }
 
