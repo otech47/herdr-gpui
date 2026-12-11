@@ -173,10 +173,14 @@ impl Render for HerdrWindow {
         self.split_cursor = self.split_cursor_at(window.mouse_position());
         // Pad the terminal itself: the canvas bounds that painting, hit testing,
         // and IME placement all read then already exclude the gap.
-        let sidebar_gap = if sidebar.is_some() {
-            self.config.layout.sidebar_gap
-        } else {
-            0.
+        let sidebar_gap = match sidebar_mode {
+            _ if sidebar.is_none() => 0.,
+            crate::sidebar::SidebarMode::Expanded => self
+                .config
+                .layout
+                .sidebar_gap
+                .max(crate::sidebar::RESIZE_REACH),
+            _ => self.config.layout.sidebar_gap,
         };
         // Only the first group meets the sidebar, so only it takes the gap.
         self.ensure_layout();

@@ -41,6 +41,7 @@ pub(crate) use {
     ports::PortsMenu,
     rail::SidebarMode,
     reorder::WorkspaceDrag,
+    resize_edge::REACH as RESIZE_REACH,
     row::{compact, github_mark, label_text},
     tab_reorder::TabRowDrag,
     view::SidebarView,

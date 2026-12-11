@@ -143,27 +143,28 @@ fn the_sidebar_gap_narrows_the_terminal_only_while_the_sidebar_shows(
         });
     };
 
-    // The shipped default puts the first column against the divider.
+    // The expanded sidebar keeps its resize grip's reach clear of the terminal.
+    let reach = px(crate::sidebar::RESIZE_REACH);
     draw(cx);
     let sidebar = cx.debug_bounds("sidebar").unwrap();
     assert_eq!(
         view.read_with(cx, |view, _| view.bounds.origin.x),
-        sidebar.right(),
+        sidebar.right() + reach,
     );
 
     set_gap(cx, 0., true);
     draw(cx);
     let flush = view.read_with(cx, |view, _| view.bounds);
     assert_eq!(cx.debug_bounds("sidebar").unwrap(), sidebar);
-    assert_eq!(flush.origin.x, sidebar.right());
+    assert_eq!(flush.origin.x, sidebar.right() + reach);
 
     set_gap(cx, 16., true);
     draw(cx);
     let padded = view.read_with(cx, |view, _| view.bounds);
     // The same bounds feed painting, hit testing, and the resize the daemon
     // sees, so the gap must come out of the terminal's own width.
-    assert_eq!(padded.origin.x, flush.origin.x + px(16.));
-    assert_eq!(padded.size.width, flush.size.width - px(16.));
+    assert_eq!(padded.origin.x, sidebar.right() + px(16.));
+    assert_eq!(padded.size.width, flush.size.width + reach - px(16.));
     assert_eq!(padded.size.height, flush.size.height);
     assert_eq!(cx.debug_bounds("sidebar").unwrap(), sidebar);
 
@@ -175,7 +176,7 @@ fn the_sidebar_gap_narrows_the_terminal_only_while_the_sidebar_shows(
     assert_eq!(railed.origin.x, rail.right() + px(16.));
     assert_eq!(
         railed.size.width,
-        flush.size.width + sidebar.size.width - rail.size.width - px(16.)
+        flush.size.width + reach + sidebar.size.width - rail.size.width - px(16.)
     );
 
     // Hiding the sidebar leaves nothing to separate the terminal from.
@@ -193,7 +194,10 @@ fn the_sidebar_gap_narrows_the_terminal_only_while_the_sidebar_shows(
     draw(cx);
     let hidden = view.read_with(cx, |view, _| view.bounds);
     assert_eq!(hidden.origin.x, px(0.));
-    assert_eq!(hidden.size.width, flush.size.width + sidebar.size.width);
+    assert_eq!(
+        hidden.size.width,
+        flush.size.width + reach + sidebar.size.width
+    );
 }
 
 #[gpui::test]

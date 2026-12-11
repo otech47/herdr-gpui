@@ -1,14 +1,16 @@
-//! The grip that resizes the expanded sidebar. It reaches further over the
-//! terminal than over the sidebar, so the pointer finds it coming from either
-//! side, and it paints above the terminal so the terminal never takes the press.
+//! The grip that resizes the expanded sidebar. It reaches further toward the
+//! terminal than into the sidebar, so the pointer finds it coming from either
+//! side.
 
 use super::SidebarDrag;
 use crate::HerdrWindow;
 use gpui::{prelude::*, *};
 
-/// How far the grip reaches into the sidebar, and over the terminal.
+/// How far the grip reaches into the sidebar.
 const INSIDE: f32 = 6.;
-const OUTSIDE: f32 = 10.;
+/// How far it reaches toward the terminal. The terminal keeps at least this
+/// gap beside the expanded sidebar, so a press at a line's start selects text.
+pub(crate) const REACH: f32 = 10.;
 
 impl HerdrWindow {
     pub(crate) fn sidebar_resize_edge(&self, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -19,7 +21,7 @@ impl HerdrWindow {
             .left(px(width - INSIDE))
             .top_0()
             .h_full()
-            .w(px(INSIDE + OUTSIDE))
+            .w(px(INSIDE + REACH))
             .cursor(CursorStyle::ResizeLeftRight)
             .hover(|s| s.bg(rgba(crate::panel_resize::RESIZE_HOVER)))
             .on_mouse_down(
