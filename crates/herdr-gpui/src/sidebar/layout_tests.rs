@@ -56,6 +56,7 @@ mod sections;
 mod selection_scroll;
 #[cfg(test)]
 mod sidebar_cache;
+#[cfg(test)]
 mod sidebar_resize;
 #[cfg(test)]
 mod sidebar_tabs;
