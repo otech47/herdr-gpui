@@ -259,6 +259,10 @@ pub(crate) struct HerdrWindow {
     pub(crate) sidebar_sections_modified: bool,
     pub(crate) sidebar_preferences: Option<preferences::Preferences>,
     pub(crate) sidebar_modified: bool,
+    /// Title requests this window answered, by device id and pane, with the
+    /// title answered, until the device's snapshot carries the answer.
+    pub(crate) title_answers:
+        std::collections::HashMap<(String, String), (String, sidebar::TitleAnswer)>,
     pub(crate) agent_sort: preferences::AgentSort,
     /// Whether the user chose the sort with the panel toggle, now or in a
     /// stored session. Until then the daemon's `ui.agent_panel_sort` decides,
@@ -875,6 +879,7 @@ impl HerdrWindow {
             sidebar_sections_modified: false,
             sidebar_preferences: None,
             sidebar_modified: false,
+            title_answers: Default::default(),
             agent_sort: preferences::AgentSort::default(),
             agent_sort_modified: false,
             avatars: None,

@@ -218,3 +218,21 @@ fn a_waiting_tag_names_the_space_and_another_device_cut_to_sixteen() {
         "a-space-with-a-\u{2026} \u{b7} sixteen-chars-ok"
     );
 }
+
+#[test]
+fn an_accepted_title_names_the_tab_before_the_session_takes_it() {
+    let mut snapshot = device(
+        &[("w1", "tools")],
+        &[("t1", "w1", "idle")],
+        &[("t1", "claude", "old task")],
+    );
+    let title = |s: &ClientShellSnapshot| tab_title(&s.tabs[0], s);
+    snapshot.agents[0].tokens = vec![("title_request".into(), " new task ".into())];
+    assert_eq!(title(&snapshot), "old task");
+    snapshot.agents[0]
+        .tokens
+        .push(("title_answer".into(), "reject".into()));
+    assert_eq!(title(&snapshot), "old task");
+    snapshot.agents[0].tokens[1].1 = "accept".into();
+    assert_eq!(title(&snapshot), "new task");
+}

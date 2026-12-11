@@ -10,6 +10,7 @@ use super::{
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
     tab_reorder::row_key,
+    title_request::{self, TitleRequest},
     tokens::{ResolvedToken, TextRole, TokenKind},
     trailing::Trailing,
 };
@@ -53,7 +54,11 @@ impl HerdrWindow {
     ) -> TabRows {
         let names: Vec<String> = listed
             .iter()
-            .map(|row| tab_title(row.tab, row.snapshot))
+            .map(|row| {
+                herdr_board::tab_agent(row.snapshot, &row.tab.tab_id)
+                    .and_then(|agent| self.title_accepted_here(row.endpoint, agent))
+                    .map_or_else(|| tab_title(row.tab, row.snapshot), str::to_owned)
+            })
             .collect();
         let mut elements = self.waiting_rows(rows, row_cx, content_x, listed, cx);
         let lead = elements.len();
@@ -198,7 +203,13 @@ impl HerdrWindow {
                 Some(_) => Trailing::wide(&context, close_ready::width(context.font)),
                 None => Trailing::new(&context),
             };
-            let tab_cx = trailing.context(&context);
+            let request = TitleRequest::in_tab(&row.snapshot.agents, &row.tab.tab_id)
+                .filter(|request| own && !self.title_answered(row.endpoint, *request));
+            let answer = request.map(|_| title_request::trailing(&context));
+            let tab_cx = answer
+                .as_ref()
+                .map_or(&trailing, |answer| trailing.wider(answer))
+                .context(&context);
             let mut line = tab_line(
                 member.map_or(name.as_str(), |m| m.provider),
                 position + 1,
@@ -220,7 +231,7 @@ impl HerdrWindow {
                     style: TokenStyle::default(),
                 });
             }
-            let lines = if let Some(member) = member
+            let mut lines = if let Some(member) = member
                 && !first_agent_line_fits(&line, &tab_cx)
             {
                 let mut detail = line.split_off(detail_start);
@@ -231,6 +242,18 @@ impl HerdrWindow {
             } else {
                 vec![line]
             };
+            let answer = answer.zip(request).map(|(answer, request)| {
+                let answer = answer.on_line(lines.len(), &tab_cx);
+                lines.push(request.line());
+                let key = format!("tab-{id}");
+                answer.place(self.title_request_controls(
+                    &key,
+                    row.endpoint,
+                    request,
+                    answer.size,
+                    cx,
+                ))
+            });
             let selected = own
                 && self
                     .active_page_session(cx)
@@ -269,6 +292,7 @@ impl HerdrWindow {
                     None => self.tab_close_button(&close_id, cx),
                 }))
             })
+            .when_some(answer, |row, answer| row.child(answer))
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))
             .when_some(model, |row, model| {
                 row.tooltip(model)

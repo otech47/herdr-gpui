@@ -36,6 +36,23 @@ impl Trailing {
         }
     }
 
+    /// The same control on line `index` of the row, lines stacking with no gap.
+    pub(super) fn on_line(self, index: usize, cx: &RowContext<'_>) -> Self {
+        Self {
+            top: self.top + index as f32 * line_height(cx.font),
+            ..self
+        }
+    }
+
+    /// Whichever of `self` and `other` takes more room from the label.
+    pub(super) fn wider<'t>(&'t self, other: &'t Self) -> &'t Self {
+        if other.reserve > self.reserve {
+            other
+        } else {
+            self
+        }
+    }
+
     /// The row's context with the control's room taken off the width its
     /// label budget is measured from, so the row's own columns end before it.
     pub(super) fn context<'a>(&self, cx: &RowContext<'a>) -> RowContext<'a> {

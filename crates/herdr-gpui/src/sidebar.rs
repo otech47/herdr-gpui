@@ -20,6 +20,7 @@ mod row;
 mod sections;
 mod tab_reorder;
 mod tabs;
+mod title_request;
 mod tokens;
 mod trailing;
 mod view;
@@ -44,6 +45,7 @@ pub(crate) use {
     resize_edge::REACH as RESIZE_REACH,
     row::{compact, github_mark, label_text},
     tab_reorder::TabRowDrag,
+    title_request::Answer as TitleAnswer,
     view::SidebarView,
     workspaces::workspace_label,
 };

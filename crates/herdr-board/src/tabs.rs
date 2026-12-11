@@ -173,9 +173,35 @@ pub fn tab_agent<'a>(
     snapshot.agents.iter().find(|agent| agent.tab_id == tab_id)
 }
 
+/// The token an agent's session-title hook sets to the title it asks for.
+pub const TITLE_REQUEST: &str = "title_request";
+/// The token holding the user's answer to that request, `accept` or `reject`.
+pub const TITLE_ANSWER: &str = "title_answer";
+
+/// The trimmed value of the agent's token `name`, or `None` when it is blank.
+pub fn agent_token<'a>(agent: &'a ClientShellAgent, name: &str) -> Option<&'a str> {
+    agent
+        .tokens
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.trim())
+        .filter(|value| !value.is_empty())
+}
+
+/// The title the user accepted for the agent's session. The session takes it
+/// on its next prompt, so until then the terminal title still shows the old one.
+pub fn accepted_title(agent: &ClientShellAgent) -> Option<&str> {
+    (agent_token(agent, TITLE_ANSWER)? == "accept")
+        .then(|| agent_token(agent, TITLE_REQUEST))
+        .flatten()
+}
+
 /// The name shown in the sidebar and on the board.
 pub fn tab_title(tab: &ClientShellTab, snapshot: &ClientShellSnapshot) -> String {
     let agent = tab_agent(snapshot, &tab.tab_id);
+    if let Some(title) = agent.and_then(accepted_title) {
+        return title.to_owned();
+    }
     if let Some(title) = agent.and_then(agent_title) {
         return title;
     }
