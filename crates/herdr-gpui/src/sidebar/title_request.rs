@@ -125,9 +125,13 @@ impl HerdrWindow {
         let (muted, foreground, surface) =
             (self.theme.muted, self.theme.foreground, self.theme.surface);
         let selector = format!("title-{}-{key}", answer.word());
-        let (icon, hint) = match answer {
-            Answer::Accept => ("icons/check.svg", "Rename the tab"),
-            Answer::Reject => ("icons/close.svg", "Keep the current name"),
+        // The row cuts a long title, so the check's tooltip names it in full.
+        let (icon, hint): (_, SharedString) = match answer {
+            Answer::Accept => (
+                "icons/check.svg",
+                format!("Rename to {}", request.title).into(),
+            ),
+            Answer::Reject => ("icons/close.svg", "Keep the current name".into()),
         };
         let (pane, title) = (request.pane.to_owned(), request.title.to_owned());
         div()
@@ -143,7 +147,7 @@ impl HerdrWindow {
             .child(svg().path(icon).size(px(10.)).text_color(rgb(muted)))
             .tooltip(move |_, cx| {
                 cx.new(|_| crate::usage::Hint {
-                    text: hint.into(),
+                    text: hint.clone(),
                     foreground,
                     surface,
                 })
