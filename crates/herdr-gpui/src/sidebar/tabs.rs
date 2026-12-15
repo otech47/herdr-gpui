@@ -5,12 +5,13 @@
 
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
-    close_ready::{self, CloseReady},
+    close_ready::CloseReady,
     control, label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
+    row_answer,
     tab_reorder::row_key,
-    title_request::{self, TitleRequest},
+    title_request::TitleRequest,
     tokens::{ResolvedToken, TextRole, TokenKind},
     trailing::Trailing,
 };
@@ -196,16 +197,16 @@ impl HerdrWindow {
                 }),
                 ..*row_cx
             };
-            // A tab whose agent reports its work done trades its x for the
-            // close pill, which always asks first.
-            let ready = CloseReady::in_tab(&row.snapshot.agents, &row.tab.tab_id).filter(|_| own);
-            let trailing = match ready {
-                Some(_) => Trailing::wide(&context, close_ready::width(context.font)),
-                None => Trailing::new(&context),
-            };
+            // A close suggestion shows on every listed row. Only the selected
+            // device's rows answer it, as only its tabs close from the list.
+            let ready = CloseReady::in_tab(&row.snapshot.agents, &row.tab.tab_id)
+                .filter(|ready| !self.close_kept_here(row.endpoint, *ready));
+            let trailing = Trailing::new(&context);
             let request = TitleRequest::in_tab(&row.snapshot.agents, &row.tab.tab_id)
                 .filter(|request| own && !self.title_answered(row.endpoint, *request));
-            let answer = request.map(|_| title_request::trailing(&context));
+            // Either offered line ends in a check and a cross.
+            let answered = request.is_some() || own && ready.is_some();
+            let answer = answered.then(|| row_answer::trailing(&context));
             let tab_cx = answer
                 .as_ref()
                 .map_or(&trailing, |answer| trailing.wider(answer))
@@ -242,17 +243,29 @@ impl HerdrWindow {
             } else {
                 vec![line]
             };
-            let answer = answer.zip(request).map(|(answer, request)| {
-                let answer = answer.on_line(lines.len(), &tab_cx);
+            // The close suggestion comes first: a tab about to close needs
+            // no new name.
+            let close = ready.and_then(|ready| {
+                let slot =
+                    own.then(|| row_answer::trailing(&context).on_line(lines.len(), &tab_cx));
+                lines.push(ready.line(&self.theme));
+                let key = format!("tab-{id}");
+                slot.map(|slot| {
+                    slot.place(self.close_ready_controls(
+                        &key,
+                        row.endpoint,
+                        &close_id,
+                        ready,
+                        slot.size,
+                        cx,
+                    ))
+                })
+            });
+            let answer = request.map(|request| {
+                let slot = row_answer::trailing(&context).on_line(lines.len(), &tab_cx);
                 lines.push(request.line());
                 let key = format!("tab-{id}");
-                answer.place(self.title_request_controls(
-                    &key,
-                    row.endpoint,
-                    request,
-                    answer.size,
-                    cx,
-                ))
+                slot.place(self.title_request_controls(&key, row.endpoint, request, slot.size, cx))
             });
             let selected = own
                 && self
@@ -307,13 +320,9 @@ impl HerdrWindow {
             .selected(selected)
             .row()
             .when(own, |row| {
-                row.child(trailing.place(match ready {
-                    Some(ready) => {
-                        self.close_ready_pill(&format!("tab-{id}"), &close_id, ready, cx)
-                    }
-                    None => self.tab_close_button(&close_id, cx),
-                }))
+                row.child(trailing.place(self.tab_close_button(&close_id, cx)))
             })
+            .when_some(close, |row, close| row.child(close))
             .when_some(answer, |row, answer| row.child(answer))
             .when_some(refresh, |row, refresh| row.child(refresh))
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))

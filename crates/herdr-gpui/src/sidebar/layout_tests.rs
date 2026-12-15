@@ -578,6 +578,7 @@ pub(crate) fn fixture_window(window: &mut Window, cx: &mut Context<HerdrWindow>)
         sidebar_preferences: None,
         sidebar_modified: false,
         title_answers: Default::default(),
+        close_kept: Default::default(),
         title_refreshes: Default::default(),
         relaunch_cover: Default::default(),
         agent_sort: Default::default(),

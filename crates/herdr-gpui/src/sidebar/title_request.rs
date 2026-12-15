@@ -7,10 +7,9 @@
 //! the session's Mac name the session, and offers that name the same way.
 
 use super::{
-    cell::RowContext,
     layout::ROW_GROUP,
+    row_answer::{self, on_device},
     tokens::{ResolvedToken, TextRole, TokenKind},
-    trailing::Trailing,
 };
 use crate::teleport::Host;
 use crate::{HerdrWindow, config::TokenStyle};
@@ -20,7 +19,6 @@ use herdr_client::{ConnectTarget, protocol::ClientShellAgent, shell_quote};
 
 /// The reporter the hook writes under, so it can clear the answer too.
 const SOURCE: &str = "session-title";
-const GAP: f32 = 2.;
 /// How long a click counts as an ask before the device's snapshot shows it.
 const REFRESH_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -74,11 +72,6 @@ impl<'a> TitleRequest<'a> {
     }
 }
 
-/// The room for the check and the cross, which sit on the line [`TitleRequest::line`] adds.
-pub(super) fn trailing(cx: &RowContext<'_>) -> Trailing {
-    Trailing::wide(cx, 2. * Trailing::new(cx).size + GAP)
-}
-
 impl HerdrWindow {
     /// Whether this window already answered `request` on device `endpoint`.
     /// The answer reaches the device's snapshot a moment after the click.
@@ -109,15 +102,11 @@ impl HerdrWindow {
         size: f32,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let selector = format!("title-request-{key}");
-        div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
-            .flex()
-            .items_center()
-            .gap(px(GAP))
-            .child(self.title_answer_button(key, endpoint, request, Answer::Accept, size, cx))
-            .child(self.title_answer_button(key, endpoint, request, Answer::Reject, size, cx))
+        row_answer::pair(
+            format!("title-request-{key}"),
+            self.title_answer_button(key, endpoint, request, Answer::Accept, size, cx),
+            self.title_answer_button(key, endpoint, request, Answer::Reject, size, cx),
+        )
     }
 
     fn title_answer_button(
@@ -129,42 +118,22 @@ impl HerdrWindow {
         size: f32,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (muted, foreground, surface) =
-            (self.theme.muted, self.theme.foreground, self.theme.surface);
         let selector = format!("title-{}-{key}", answer.word());
         // The row cuts a long title, so the check's tooltip names it in full.
         let (icon, hint): (_, SharedString) = match answer {
             Answer::Accept => (
-                "icons/check.svg",
+                row_answer::CHECK,
                 format!("Rename to {}", request.title).into(),
             ),
-            Answer::Reject => ("icons/close.svg", "Keep the current name".into()),
+            Answer::Reject => (row_answer::CROSS, "Keep the current name".into()),
         };
         let (pane, title) = (request.pane.to_owned(), request.title.to_owned());
-        div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(size))
-            .rounded(px(crate::config::corners::SMALL))
-            .hover(move |button| button.bg(rgba((foreground << 8) | 0x24)))
-            .cursor_pointer()
-            .child(svg().path(icon).size(px(10.)).text_color(rgb(muted)))
-            .tooltip(move |_, cx| {
-                cx.new(|_| crate::usage::Hint {
-                    text: hint.clone(),
-                    foreground,
-                    surface,
-                })
-                .into()
-            })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
+        row_answer::button(selector, icon, self.theme.muted, hint, size, &self.theme).on_click(
+            cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.answer_title(endpoint, &pane, &title, answer, cx);
-            }))
+            }),
+        )
     }
 
     /// Whether the session-title script is naming `agent`'s session.
@@ -302,36 +271,6 @@ fn refresh_line(pane: &str, session: Option<&str>) -> String {
         "python3 \"$HOME/.agents/hooks/session-title.py\" refresh {}{session}\n",
         shell_quote(pane)
     )
-}
-
-/// Runs the script `body` builds on the device behind `target`, off the UI
-/// thread. `what` names the job in the log when it fails.
-fn on_device(
-    target: &ConnectTarget,
-    what: &'static str,
-    body: impl FnOnce(&Host) -> String + Send + 'static,
-) {
-    if cfg!(test) {
-        return;
-    }
-    let host = match Host::new(target) {
-        Ok(host) => host,
-        Err(error) => {
-            tracing::warn!(category = "title-request", %error, "cannot reach the device for {what}");
-            return;
-        }
-    };
-    let spawned = std::thread::Builder::new()
-        .name("herdr-title-request".into())
-        .spawn(move || {
-            let cancelled = std::sync::atomic::AtomicBool::new(false);
-            if let Err(error) = host.capture(&body(&host), &cancelled) {
-                tracing::warn!(category = "title-request", %error, "could not run {what}");
-            }
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(category = "title-request", %error, "could not start {what}");
-    }
 }
 
 #[cfg(test)]

@@ -532,7 +532,8 @@ impl HerdrWindow {
                     .map(|model| crate::agent_models::tooltip(None, model, &self.theme));
                 // The close dialog reads the selected device's snapshot, so
                 // only its rows offer the pill, as only its tabs show an x.
-                let ready = CloseReady::of(agent).filter(|_| selected);
+                let ready = CloseReady::of(agent)
+                    .filter(|ready| selected && !self.close_kept_here(endpoint_index, *ready));
                 let trailing = ready.map(|_| Trailing::wide(&row_cx, close_ready::width(font)));
                 let agent_cx = trailing
                     .as_ref()

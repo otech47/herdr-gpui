@@ -1,5 +1,7 @@
 // Not a glob: the parent's `gpui::*` would bring `gpui::test` in over `#[test]`.
-use super::{CloseReady, HINT, NOTE_LIMIT, TOKEN};
+use super::{CLOSE_HINT, CloseReady, KEPT, LABEL, NOTE_LIMIT, TOKEN, keep_line};
+use crate::config::Theme;
+use crate::sidebar::tokens::TokenKind;
 use herdr_client::protocol::{AgentStatus, ClientShellAgent};
 
 fn agent(status: AgentStatus, seq: u64, token: Option<&str>) -> ClientShellAgent {
@@ -23,19 +25,37 @@ fn agent(status: AgentStatus, seq: u64, token: Option<&str>) -> ClientShellAgent
     }
 }
 
+fn ready(note: Option<&str>) -> CloseReady<'_> {
+    CloseReady {
+        pane: "p1",
+        seq: 7,
+        note,
+    }
+}
+
 #[test]
 fn a_report_at_the_current_seq_holds_while_idle_or_done() {
     for status in [AgentStatus::Idle, AgentStatus::Done] {
         let bare = agent(status, 7, Some("7"));
-        assert_eq!(CloseReady::of(&bare), Some(CloseReady { note: None }));
+        assert_eq!(CloseReady::of(&bare), Some(ready(None)));
         let noted = agent(status, 7, Some("7 shipped the sidebar pill"));
         assert_eq!(
             CloseReady::of(&noted),
-            Some(CloseReady {
-                note: Some("shipped the sidebar pill")
-            })
+            Some(ready(Some("shipped the sidebar pill")))
         );
     }
+}
+
+#[test]
+fn a_tab_kept_at_this_seq_shows_nothing_until_the_next_turn() {
+    let mut kept = agent(AgentStatus::Done, 7, Some("7 merged and deployed"));
+    kept.tokens.push((KEPT.to_owned(), "7".to_owned()));
+    assert_eq!(CloseReady::of(&kept), None);
+    // An answer from an earlier turn does not cover a new suggestion.
+    kept.tokens[1].1 = "6".to_owned();
+    assert!(CloseReady::of(&kept).is_some());
+    kept.tokens[1].1 = "seven".to_owned();
+    assert!(CloseReady::of(&kept).is_some());
 }
 
 #[test]
@@ -101,15 +121,46 @@ fn the_tab_takes_any_of_its_agents_report() {
 }
 
 #[test]
-fn the_hint_names_the_report_and_a_bounded_note() {
-    assert_eq!(CloseReady { note: None }.hint().as_ref(), HINT);
-    let short = CloseReady {
-        note: Some("tests pass"),
-    };
-    assert_eq!(short.hint().as_ref(), format!("{HINT}\ntests pass"));
+fn the_hint_names_the_action_and_a_bounded_note() {
+    assert_eq!(ready(None).hint(CLOSE_HINT).as_ref(), CLOSE_HINT);
+    let short = ready(Some("tests pass"));
+    assert_eq!(
+        short.hint(CLOSE_HINT).as_ref(),
+        format!("{CLOSE_HINT}\ntests pass")
+    );
     let long = "x".repeat(NOTE_LIMIT + 30);
-    let hint = CloseReady { note: Some(&long) }.hint();
+    let hint = ready(Some(&long)).hint(CLOSE_HINT);
     let note = hint.lines().nth(1).unwrap();
     assert_eq!(note.chars().count(), NOTE_LIMIT + 1);
     assert!(note.ends_with('\u{2026}'));
+}
+
+#[test]
+fn the_line_is_the_word_then_the_reason_in_one_color() {
+    let theme = Theme::default();
+    let bare = ready(None).line(&theme);
+    assert_eq!(bare.len(), 1);
+    assert!(matches!(&bare[0].kind, TokenKind::Tag(word, _) if word.as_ref() == LABEL));
+    let noted = ready(Some("merged and deployed")).line(&theme);
+    assert_eq!(noted.len(), 2);
+    assert_eq!(
+        noted[1].kind.text().map(AsRef::as_ref),
+        Some("merged and deployed")
+    );
+    let color = noted[0].style.fg;
+    assert!(color.is_some() && color == noted[1].style.fg);
+    assert_ne!(color, Some(theme.muted));
+    for fill in [theme.background, theme.surface, theme.active] {
+        assert!(crate::contrast::ratio(color.unwrap(), fill) >= 4.5);
+    }
+}
+
+#[test]
+fn keeping_writes_the_answer_and_clears_the_suggestion() {
+    let line = keep_line("w2:p6", "close_kept=7");
+    assert!(line.contains("report-metadata") && line.contains("w2:p6"));
+    assert!(line.contains("--source") && line.contains("close-ready"));
+    assert!(line.contains("close_kept=7"));
+    let clear = line.split("--clear-token").nth(1).unwrap();
+    assert!(clear.contains(TOKEN));
 }

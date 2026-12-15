@@ -18,6 +18,7 @@ mod render;
 mod reorder;
 mod resize_edge;
 mod row;
+mod row_answer;
 mod sections;
 mod tab_reorder;
 mod tabs;
