@@ -2,6 +2,8 @@
 //! sharing a space, the tabs list in one of its views. `--sidebar-test`
 //! with `HERDR_TEST_SIDEBAR_HOLD` set to `all`, `by-device` or `device`,
 //! and `HERDR_TEST_SIDEBAR_SORT` set to `attention` for the sorted list.
+//! `HERDR_TEST_CLOSE_READY` gives two resting tabs a close suggestion, one
+//! of them above a title request.
 
 use super::*;
 use crate::{
@@ -79,6 +81,25 @@ fn populate(this: &mut HerdrWindow, view: TabsView) -> Result<()> {
             ("worktree cleanup", Some("kimi"), "done"),
         ],
     )?;
+    if std::env::var_os("HERDR_TEST_CLOSE_READY").is_some() {
+        for (tab, tokens) in [
+            ("t1", vec![("close_ready", "0 merged and deployed")]),
+            (
+                "t7",
+                vec![
+                    ("close_ready", "0 waits on the client, tracked"),
+                    ("title_request", "Prune stale worktrees"),
+                ],
+            ),
+        ] {
+            if let Some(agent) = local.agents.iter_mut().find(|agent| agent.tab_id == tab) {
+                agent.tokens = tokens
+                    .into_iter()
+                    .map(|(key, value)| (key.into(), value.into()))
+                    .collect();
+            }
+        }
+    }
     if std::env::var_os("HERDR_TEST_SWITCH").is_some() {
         if std::env::var_os("HERDR_TEST_NARROW").is_some() {
             this.sidebar_width = Some(218.);
