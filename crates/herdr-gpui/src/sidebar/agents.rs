@@ -25,16 +25,19 @@ impl HerdrWindow {
         agent: Option<&ClientShellAgent>,
         status: AgentStatus,
     ) -> Mark {
-        let Some(endpoint) = self.endpoints.get(endpoint) else {
+        let Some(device) = self.endpoints.get(endpoint) else {
             return Mark::Status(status);
         };
         Mark::of(agent, status, |agent, kind| {
-            let daemon = Daemon::from(&endpoint.connection.target);
+            let daemon = Daemon::from(&device.connection.target);
             let watchers = self.monitoring.watchers(daemon.host());
             let tab = &agent.tab_id;
             Seen {
                 stopped: watchers.is_some_and(|found| found.stopped(daemon.owner(), tab)),
-                used_up: self.usage.limited(daemon.host(), kind),
+                // Jarvis's numbers go first: the phone's marks are made of them.
+                used_up: self
+                    .jarvis_used_up(endpoint, kind)
+                    .unwrap_or_else(|| self.usage.limited(daemon.host(), kind)),
                 watching: watchers.is_some_and(|found| found.watching(daemon.owner(), tab, kind)),
             }
         })

@@ -10,24 +10,31 @@ fn request(id: &str, host: &str, tab: &str) -> serde_json::Value {
         "sessions": [{"host": host, "tab_id": tab}]})
 }
 
-/// The two-device window, both connected, with the panel on. Jarvis calls the
-/// local device `here` and the other one `mini`.
+/// What Jarvis serves with `usage`. It calls the window's local device `here`
+/// and the other one `mini`.
+fn list(usage: serde_json::Value) -> List {
+    let mut list: List = serde_json::from_value(serde_json::json!({
+        "requests": [request("busy", "here", "t0"), request("far", "mini", "r0")],
+        "devices": [
+            {"id": "here", "name": "Studio", "machine": "This-Mac"},
+            {"id": "mini", "name": "Mini", "machine": "mini"},
+        ],
+        "usage": usage,
+    }))
+    .unwrap();
+    list.base = Some(url::Url::parse("http://jarvis.example:8787").unwrap());
+    list.machine = Some("this-mac".into());
+    list
+}
+
+/// The two-device window, both connected, with the panel on.
 fn window(cx: &mut gpui::TestAppContext) -> (Entity<HerdrWindow>, &mut gpui::VisualTestContext) {
     let (view, cx) = two_devices(cx);
     view.update(cx, |view, _| {
-        view.config.jarvis = vec![url::Url::parse("http://jarvis.example:8787").unwrap()];
+        let list = list(serde_json::json!([]));
+        view.config.jarvis = list.base.clone().into_iter().collect();
         view.live.status = ConnectionStatus::Connected;
         view.endpoints[1].live.status = ConnectionStatus::Connected;
-        let mut list: List = serde_json::from_value(serde_json::json!({
-            "requests": [request("busy", "here", "t0"), request("far", "mini", "r0")],
-            "devices": [
-                {"id": "here", "name": "Studio", "machine": "This-Mac"},
-                {"id": "mini", "name": "Mini", "machine": "mini"},
-            ],
-        }))
-        .unwrap();
-        list.base = Some(view.config.jarvis[0].clone());
-        list.machine = Some("this-mac".into());
         view.jarvis.hold(list);
     });
     (view, cx)
@@ -135,4 +142,38 @@ fn the_panel_says_when_jarvis_is_silent(cx: &mut gpui::TestAppContext) {
     let (_, cx) = window(cx);
     draw(cx);
     assert!(cx.debug_bounds("jarvis-note").is_some());
+}
+
+#[gpui::test]
+fn a_used_up_plan_goes_by_the_numbers_jarvis_has_before_the_windows_own(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::{sidebar::agents::Mark, usage::Host};
+    use herdr_client::protocol::AgentStatus::Idle;
+    let (view, cx) = window(cx);
+    let mut codex = snapshot(1).agents[0].clone();
+    codex.agent = Some("codex".into());
+    let plan = |host: &str, used: u32, resets_at: Option<u64>| {
+        serde_json::json!({"host": host, "agent": "codex", "name": "Codex",
+            "windows": [{"kind": "week", "label": "Week", "used": used, "resets_at": resets_at}]})
+    };
+    // On `here`, whose plan this window read as used up, and on `mini`, whose
+    // plan it never read.
+    let mut marks = |usage: Vec<serde_json::Value>| {
+        view.update(cx, |view, _| {
+            view.usage.seed(Host::Local, &[("codex", 100.)]);
+            view.jarvis.hold(list(usage.into()));
+            [0, 1].map(|endpoint| view.mark(endpoint, Some(&codex), Idle))
+        })
+    };
+    let idle = Mark::Status(Idle);
+    assert_eq!(marks(vec![]), [Mark::Limited, idle]);
+    let used_up = plan("mini", 100, None);
+    assert_eq!(marks(vec![used_up.clone()]), [Mark::Limited, Mark::Limited]);
+    let left = plan("here", 40, None);
+    assert_eq!(marks(vec![left, used_up]), [idle, Mark::Limited]);
+    assert_eq!(
+        marks(vec![plan("mini", 100, Some(1))]),
+        [Mark::Limited, idle]
+    );
 }

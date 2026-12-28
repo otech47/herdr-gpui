@@ -241,6 +241,13 @@ impl HerdrWindow {
         list.of_tab(&self.jarvis_host(list, endpoint)?.id, tab)
     }
 
+    /// Whether `agent`'s plan on `endpoint` is used up, by the numbers Jarvis
+    /// has for that device.
+    pub(crate) fn jarvis_used_up(&self, endpoint: usize, agent: &str) -> Option<bool> {
+        let list = self.jarvis.list()?;
+        list.used_up(&self.jarvis_host(list, endpoint)?.id, agent)
+    }
+
     fn jarvis_live(&self, endpoint: usize) -> &crate::state::LiveState {
         if endpoint == self.selected_endpoint {
             &self.live

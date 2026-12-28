@@ -251,9 +251,9 @@ project_roots = []
 # Your requests to a Jarvis server, in a panel beside the terminal. With an
 # address here the titlebar gets a button that shows or hides the panel, and
 # Cmd-J moves the keyboard into it. It is hidden at first. A mark on the button
-# says when an answer or a question waits. The status bar also takes the plan
-# usage of a device from here when SSH cannot reach it. List the addresses in
-# the order to ask them, up to four.
+# says when an answer or a question waits. Plan usage also comes from here: for
+# the status bar when SSH cannot reach a device, and for the marks of tabs whose
+# plan is used up. List the addresses in the order to ask them, up to four.
 # [jarvis]
 # urls = ["http://jarvis.example:8787"]
 

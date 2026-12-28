@@ -8,6 +8,7 @@ pub(crate) mod panel;
 pub(crate) mod tests;
 
 use crate::{Error, Result};
+use herdr_board::usage::{Window, used_up};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     cell::RefCell,
@@ -86,11 +87,22 @@ pub(crate) struct Device {
     pub(crate) machine: String,
 }
 
+/// What an agent's plan has left on the device Jarvis calls `host`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct Plan {
+    host: String,
+    agent: String,
+    windows: Vec<Window>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(crate) struct List {
     pub(crate) requests: Vec<Request>,
     #[serde(default)]
     pub(crate) devices: Vec<Device>,
+    /// The numbers behind the limited marks of the phone's tabs.
+    #[serde(default)]
+    usage: Vec<Plan>,
     /// The address that answered.
     #[serde(skip)]
     pub(crate) base: Option<Url>,
@@ -112,6 +124,18 @@ impl List {
                     .any(|carried| carried.host == host && carried.tab_id == tab)
             })
             .min_by(|a, b| a.group.cmp(&b.group).then(b.updated.total_cmp(&a.updated)))
+    }
+
+    /// Whether `agent`'s plan on `host` is used up. None when Jarvis has no
+    /// numbers for it.
+    pub(crate) fn used_up(&self, host: &str, agent: &str) -> Option<bool> {
+        let mut plans = self
+            .usage
+            .iter()
+            .filter(|plan| plan.host == host && plan.agent == agent)
+            .peekable();
+        plans.peek()?;
+        Some(plans.any(|plan| used_up(&plan.windows, SystemTime::now())))
     }
 
     /// Whether something calls for the user, and how: a question or an
