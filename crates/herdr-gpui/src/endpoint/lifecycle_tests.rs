@@ -38,6 +38,7 @@ mod sounds;
 mod split_drag;
 mod staged_release;
 mod startup_pin;
+mod suggested_close;
 mod toast_handoff;
 mod toast_navigation;
 mod wake_recovery;

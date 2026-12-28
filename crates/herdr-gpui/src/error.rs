@@ -736,6 +736,10 @@ pub enum Error {
     },
     #[error("The original target changed or no longer exists. Cancel and try again.")]
     StaleCloseTarget,
+    #[error(
+        "The agent has moved on, or its suggestion was answered elsewhere. The tab stays open."
+    )]
+    StaleCloseSuggestion,
     #[error("The selected connection changed or is not ready. Cancel and try again.")]
     StaleConnection,
     #[error("Not connected to a daemon.")]

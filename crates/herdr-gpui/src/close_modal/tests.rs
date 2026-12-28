@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 mod pane_option;
 mod shortcut;
+mod suggestion;
 
 #[gpui::test]
 fn skipping_tab_confirmation_keeps_connection_checks_and_pane_prompt(cx: &mut TestAppContext) {

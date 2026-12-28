@@ -3,7 +3,7 @@
 //! and each answer is written on the device that runs the tab.
 
 use super::{TitleAnswer, cell::RowContext, close_ready, tabs::lines::TabLine, trailing::Trailing};
-use crate::{HerdrWindow, browser::Pick, config::Theme, teleport::Host};
+use crate::{HerdrWindow, close_modal::Suggestion, config::Theme, teleport::Host};
 use gpui::{prelude::*, *};
 use herdr_board::{Action, Button};
 use herdr_client::ConnectTarget;
@@ -76,7 +76,13 @@ impl HerdrWindow {
     ) {
         let (pane, offer) = (&button.pane_id, &button.offer);
         match button.action {
-            Action::CloseAccept => self.ask_session_close(Pick::Herdr(tab.to_owned()), window, cx),
+            Action::CloseAccept => {
+                let suggestion = Suggestion {
+                    pane: pane.clone(),
+                    offer: offer.clone(),
+                };
+                self.ask_suggested_close(tab, suggestion, window, cx);
+            }
             Action::CloseDismiss => self.keep_tab_open(endpoint, pane, offer, cx),
             Action::TitleAccept => {
                 self.answer_title(endpoint, pane, offer, TitleAnswer::Accept, cx);

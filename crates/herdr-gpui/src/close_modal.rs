@@ -6,6 +6,7 @@ use crate::{
     menu::Page,
 };
 use gpui::{prelude::*, *};
+use herdr_board::CloseReady;
 use herdr_client::{
     Method,
     protocol::{AgentStatus, ClientShellSnapshot},
@@ -20,11 +21,33 @@ pub(super) struct CloseConfirmation {
     pane: Option<String>,
     /// A watched conversation, which this window closes without the daemon.
     page: Option<TabId>,
+    /// Set when this takes an agent's suggestion, which has to stand until
+    /// the close goes out.
+    suggestion: Option<Suggestion>,
     label: String,
     confirm_selected: bool,
     /// Pane closes only: confirming also saves `confirm_close_pane = false`.
     do_not_ask_again: bool,
     error: Option<String>,
+}
+
+/// An agent's suggestion to close its tab, as the user saw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Suggestion {
+    pub(super) pane: String,
+    pub(super) offer: String,
+}
+
+impl Suggestion {
+    /// Whether the agent, still in `tab`, makes the same offer.
+    fn stands(&self, snapshot: &ClientShellSnapshot, tab: &str) -> bool {
+        snapshot
+            .agents
+            .iter()
+            .filter(|agent| agent.pane_id == self.pane && agent.tab_id == tab)
+            .filter_map(CloseReady::of)
+            .any(|ready| ready.offer() == self.offer)
+    }
 }
 
 impl CloseConfirmation {
@@ -48,10 +71,22 @@ impl CloseConfirmation {
             tab: tab.tab_id.clone(),
             pane: None,
             page: None,
+            suggestion: None,
             label: tab.label.clone(),
             confirm_selected: false,
             do_not_ask_again: false,
             error: None,
+        })
+    }
+
+    pub(super) fn capture_suggested(
+        snapshot: &ClientShellSnapshot,
+        id: &str,
+        suggestion: Suggestion,
+    ) -> Option<Self> {
+        Some(Self {
+            suggestion: Some(suggestion),
+            ..Self::capture_tab(snapshot, id)?
         })
     }
 
@@ -63,6 +98,7 @@ impl CloseConfirmation {
             tab: String::new(),
             pane: None,
             page: Some(id),
+            suggestion: None,
             label: tab.title.clone(),
             confirm_selected: false,
             do_not_ask_again: false,
@@ -95,6 +131,7 @@ impl CloseConfirmation {
             tab: tab.tab_id.clone(),
             pane: pane.map(|pane| pane.pane_id.clone()),
             page: None,
+            suggestion: None,
             label: pane
                 .map(|pane| pane.label.clone().unwrap_or_else(|| pane.pane_id.clone()))
                 .unwrap_or_else(|| tab.label.clone()),
@@ -142,6 +179,11 @@ impl CloseConfirmation {
         {
             return Err(Error::StaleCloseTarget);
         }
+        if let Some(suggestion) = &self.suggestion
+            && !suggestion.stands(snapshot, &self.tab)
+        {
+            return Err(Error::StaleCloseSuggestion);
+        }
         Ok(if let Some(id) = &self.pane {
             (Method::PaneClose, json!({"pane_id": id}))
         } else {
@@ -174,6 +216,21 @@ impl HerdrWindow {
                 .and_then(|snapshot| CloseConfirmation::capture_tab(snapshot, &tab)),
             Pick::Page(id) => CloseConfirmation::capture_page(id, cx),
         };
+        self.show_close(close, true, window, cx);
+    }
+
+    /// Asks before taking `suggestion` to close `tab`.
+    pub(super) fn ask_suggested_close(
+        &mut self,
+        tab: &str,
+        suggestion: Suggestion,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let close =
+            self.live.snapshot.as_ref().and_then(|snapshot| {
+                CloseConfirmation::capture_suggested(snapshot, tab, suggestion)
+            });
         self.show_close(close, true, window, cx);
     }
 

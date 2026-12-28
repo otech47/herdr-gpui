@@ -7,7 +7,7 @@
 use super::{glyph_width, label_text, row::TAG_SCALE, row_answer::on_device};
 use crate::{
     HerdrWindow,
-    browser::Pick,
+    close_modal::Suggestion,
     config::{FontConfig, Theme},
     teleport::Host,
 };
@@ -68,6 +68,10 @@ impl HerdrWindow {
         let hint = hint(CloseReady::ACCEPT, ready.note().as_deref());
         let selector = format!("close-ready-{key}");
         let tab = tab.to_owned();
+        let suggestion = Suggestion {
+            pane: ready.pane.to_owned(),
+            offer: ready.offer(),
+        };
         div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
@@ -93,7 +97,7 @@ impl HerdrWindow {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.ask_session_close(Pick::Herdr(tab.clone()), window, cx);
+                this.ask_suggested_close(&tab, suggestion.clone(), window, cx);
             }))
     }
 

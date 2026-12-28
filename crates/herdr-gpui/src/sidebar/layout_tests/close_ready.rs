@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::{
-    close_modal::CloseConfirmation,
+    close_modal::{CloseConfirmation, Suggestion},
     config::{Density, LayoutMode, Style},
     menu::Page,
 };
@@ -57,9 +57,13 @@ fn assert_asks_to_close_t0(view: &Entity<HerdrWindow>, cx: &mut gpui::VisualTest
     view.read_with(cx, |view, _| {
         let snapshot = view.live.snapshot.as_ref().unwrap();
         assert_eq!(view.menu.page, Some(Page::ConfirmClose));
+        let suggestion = Suggestion {
+            pane: "p0".into(),
+            offer: "3".into(),
+        };
         assert_eq!(
             view.menu.close,
-            CloseConfirmation::capture_tab(snapshot, "t0")
+            CloseConfirmation::capture_suggested(snapshot, "t0", suggestion)
         );
         assert!(view.pending_navigation.is_none());
         assert!(view.tab_row_drag.is_none());
