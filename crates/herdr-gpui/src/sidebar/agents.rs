@@ -104,7 +104,7 @@ impl Indicators {
         }
     }
 
-    pub(super) fn color(self, mark: impl Into<Mark>) -> u32 {
+    pub(crate) fn color(self, mark: impl Into<Mark>) -> u32 {
         self.colors[mark.into().index()]
     }
 

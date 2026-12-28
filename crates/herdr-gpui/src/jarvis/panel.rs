@@ -1,0 +1,504 @@
+//! The Jarvis panel, beside the terminal: the page the Jarvis server serves,
+//! in the window's colors. The window tells the page which tab is in front, so
+//! the page can show the conversation behind it, and the page asks the window
+//! to go to a tab.
+
+use super::{Group, List};
+use crate::{
+    HerdrWindow,
+    browser::{EMBEDDED, TabId},
+    config::Theme,
+    panel_resize::PanelDrag,
+    sidebar::Indicators,
+    window::Flash,
+};
+use gpui::{prelude::*, *};
+use herdr_client::{ConnectTarget, protocol::AgentStatus};
+use serde::Serialize;
+use std::time::Instant;
+use url::Url;
+
+/// A page that has not loaded after this long is asked for again.
+#[cfg(any(target_os = "macos", windows))]
+const LOAD_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+const PATH: &str = "/panel/";
+
+/// One window's panel.
+#[derive(Default)]
+pub(crate) struct Panel {
+    /// The server whose page it shows, and when that page was asked for.
+    asked: Option<(Url, Instant)>,
+    /// The page answered, so it can be shown and told things.
+    loaded: bool,
+    /// What the page last heard about the window.
+    told: Option<Known>,
+    /// A request for the page to show.
+    open: Option<String>,
+    /// The keyboard moves into the page once it can take it.
+    focus: bool,
+}
+
+/// What the page knows about the window it sits in.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Known {
+    theme: Colors,
+    /// The devices whose tabs this window can go to, as Jarvis names them.
+    hosts: Vec<String>,
+    tab: Option<Front>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Colors {
+    dark: bool,
+    surface: String,
+    foreground: String,
+    blocked: String,
+    done: String,
+    working: String,
+}
+
+/// The tab in front.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Front {
+    /// The device as Jarvis names it. None when Jarvis does not know it.
+    host: Option<String>,
+    workspace_id: String,
+    tab_id: String,
+    title: String,
+    space: String,
+    device: String,
+}
+
+/// What the page asks of the window.
+#[cfg(any(target_os = "macos", windows))]
+#[derive(Debug, serde::Deserialize, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum Asked {
+    Go {
+        host: String,
+        workspace: String,
+        tab: String,
+    },
+    /// The keyboard goes back to the terminal.
+    Leave,
+    Close,
+}
+
+#[cfg(test)]
+impl Panel {
+    /// As though the page had been asked for at `base`.
+    pub(crate) fn ask(&mut self, base: Url) {
+        self.asked = Some((base, Instant::now()));
+    }
+}
+
+impl Colors {
+    fn new(theme: &Theme, indicators: Indicators) -> Self {
+        let hex = |color: u32| format!("#{:06x}", color & 0xff_ffff);
+        let brightness = |color: u32| (color >> 16 & 255) + (color >> 8 & 255) + (color & 255);
+        let surface = theme.sidebar_background();
+        let state = |status: AgentStatus| hex(indicators.color(status));
+        Self {
+            dark: brightness(surface) < brightness(theme.foreground),
+            surface: hex(surface),
+            foreground: hex(theme.foreground),
+            blocked: state(AgentStatus::Blocked),
+            done: state(AgentStatus::Done),
+            working: state(AgentStatus::Working),
+        }
+    }
+}
+
+fn is_machine(list: &List, name: &str) -> bool {
+    list.machine
+        .as_deref()
+        .is_some_and(|machine| machine.eq_ignore_ascii_case(name))
+}
+
+impl HerdrWindow {
+    /// Whether the panel is on: the user turned it on, and `[jarvis]` says
+    /// where to read.
+    pub(crate) fn jarvis_shown(&self) -> bool {
+        EMBEDDED && self.jarvis.shown() && !self.config.jarvis.is_empty()
+    }
+
+    /// Shows or hides the panel, in every window.
+    pub(crate) fn toggle_jarvis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_jarvis(!self.jarvis.shown(), window, cx);
+    }
+
+    /// The keyboard's way in: opens the panel, or moves into the open one. The
+    /// page itself hides the panel when the same keys are pressed in it.
+    pub(crate) fn enter_jarvis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.config.jarvis.is_empty() {
+            let flash = Flash::warning("Set the [jarvis] urls to use the Jarvis panel");
+            self.show_flash(flash, cx);
+            return;
+        }
+        // A page that cannot answer has nothing to type in.
+        if self.jarvis_shown() && !self.jarvis.panel.loaded {
+            self.set_jarvis(false, window, cx);
+            return;
+        }
+        self.set_jarvis(true, window, cx);
+        self.jarvis.panel.focus = true;
+    }
+
+    /// Shows one request in the panel.
+    pub(crate) fn open_jarvis(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.jarvis.panel.open = Some(id.to_owned());
+        self.set_jarvis(true, window, cx);
+    }
+
+    fn set_jarvis(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !EMBEDDED {
+            // This build shows no pages, so the system browser does.
+            let page = self
+                .config
+                .jarvis
+                .first()
+                .and_then(|url| url.join(PATH).ok());
+            if let Some(page) = page {
+                cx.open_url(page.as_str());
+            }
+            return;
+        }
+        if self.jarvis.shown() != shown {
+            self.jarvis.show(shown);
+            self.save_chrome();
+        }
+        if !shown {
+            self.leave_jarvis(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Hands the keyboard from the page back to the window.
+    fn leave_jarvis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.jarvis.panel.focus = false;
+        #[cfg(any(target_os = "macos", windows))]
+        self.browser.pages.blur(TabId::JARVIS, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    /// What calls for the user while the panel is hidden, for its button.
+    pub(crate) fn jarvis_calls(&self) -> Option<AgentStatus> {
+        if self.jarvis_shown() {
+            return None;
+        }
+        match self.jarvis.list()?.calls(std::time::SystemTime::now())? {
+            Group::NeedsYou => Some(AgentStatus::Blocked),
+            _ => Some(AgentStatus::Done),
+        }
+    }
+
+    /// The name Jarvis has for one of this window's devices.
+    fn jarvis_host<'a>(&self, list: &'a List, endpoint: usize) -> Option<&'a super::Device> {
+        let endpoint = &self.endpoints[endpoint];
+        list.devices.iter().find(|device| {
+            if endpoint.id == crate::endpoint::LOCAL {
+                return is_machine(list, &device.machine);
+            }
+            device.name == endpoint.label
+                || matches!(&endpoint.connection.target,
+                    ConnectTarget::Ssh { target, .. } if *target == device.id)
+        })
+    }
+
+    /// The request the tab on `endpoint` works on, while the panel is on.
+    pub(crate) fn jarvis_request_of(&self, endpoint: usize, tab: &str) -> Option<&super::Request> {
+        let list = self.jarvis_shown().then(|| self.jarvis.list()).flatten()?;
+        list.of_tab(&self.jarvis_host(list, endpoint)?.id, tab)
+    }
+
+    fn jarvis_live(&self, endpoint: usize) -> &crate::state::LiveState {
+        if endpoint == self.selected_endpoint {
+            &self.live
+        } else {
+            &self.endpoints[endpoint].live
+        }
+    }
+
+    fn jarvis_known(&self, list: &List, cx: &App) -> Known {
+        let hosts = (0..self.endpoints.len())
+            .filter(|index| {
+                self.jarvis_live(*index).status == crate::state::ConnectionStatus::Connected
+            })
+            .filter_map(|index| Some(self.jarvis_host(list, index)?.id.clone()))
+            .collect();
+        let tab = self.live.snapshot.as_deref().and_then(|snapshot| {
+            let id = self.focused_herdr_tab()?;
+            let tab = snapshot.tabs.iter().find(|tab| tab.tab_id == id)?;
+            let device = self.jarvis_host(list, self.selected_endpoint);
+            Some(Front {
+                host: device.map(|device| device.id.clone()),
+                workspace_id: tab.workspace_id.clone(),
+                tab_id: tab.tab_id.clone(),
+                title: herdr_board::tab_title(tab, snapshot),
+                space: herdr_board::workspace_label_by_id(snapshot, &tab.workspace_id)
+                    .unwrap_or_default()
+                    .to_owned(),
+                device: device.map_or_else(
+                    || self.endpoints[self.selected_endpoint].label.clone(),
+                    |device| device.name.clone(),
+                ),
+            })
+        });
+        Known {
+            theme: Colors::new(&self.theme, self.state_indicators(cx)),
+            hosts,
+            tab,
+        }
+    }
+
+    /// The state colors the sidebar's tabs use.
+    pub(crate) fn state_indicators(&self, cx: &App) -> Indicators {
+        let light = matches!(
+            cx.window_appearance(),
+            WindowAppearance::Light | WindowAppearance::VibrantLight
+        );
+        Indicators::new(self.settings.shared.as_ref(), light, &self.theme)
+    }
+
+    /// Whether the page is there to be shown.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn jarvis_ready(&self) -> bool {
+        self.jarvis_shown() && self.jarvis.panel.loaded
+    }
+
+    /// Loads the page from the server that answers, and tells it what changed
+    /// about the window. Runs on every window tick.
+    pub(crate) fn poll_jarvis_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.jarvis_shown() {
+            self.load_jarvis(window, cx);
+            self.tell_jarvis(cx);
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let _ = (window, cx);
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn load_jarvis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::browser::{Location, Tab, WebUrl};
+        let id = TabId::JARVIS;
+        let Some(base) = self.jarvis.list().and_then(|list| list.base.clone()) else {
+            return;
+        };
+        let panel = &self.jarvis.panel;
+        let current = panel.asked.as_ref().is_some_and(|(asked, at)| {
+            *asked == base && (panel.loaded || at.elapsed() < LOAD_RETRY)
+        });
+        let made = self.browser.pages.contains(id);
+        // A window behind others starts no page of its own.
+        if current || !made && !window.is_window_active() {
+            return;
+        }
+        let page = base.join(PATH).ok();
+        let Some(url) = page.and_then(|page| WebUrl::try_from(page.as_str()).ok()) else {
+            return;
+        };
+        self.jarvis.panel.asked = Some((base, Instant::now()));
+        self.jarvis.panel.loaded = false;
+        let location = Location::Web { url };
+        if made {
+            self.browser.pages.load(id, &location, cx);
+            return;
+        }
+        let tab = Tab {
+            id,
+            scope: crate::browser::scope(&self.endpoints[self.selected_endpoint]),
+            workspace_id: String::new(),
+            location: Some(location),
+            title: String::new(),
+            origin: None,
+            session: None,
+        };
+        match self.browser.pages.ensure(&tab, window, cx) {
+            Ok(()) => self.browser.failed.remove(&id),
+            Err(error) => {
+                tracing::warn!(category = "jarvis", %error, "could not create the Jarvis panel");
+                self.browser.failed.insert(id, error.to_string().into())
+            }
+        };
+        cx.notify();
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn tell_jarvis(&mut self, cx: &mut Context<Self>) {
+        let Some(list) = self.jarvis.list().filter(|_| self.jarvis.panel.loaded) else {
+            return;
+        };
+        let known = self.jarvis_known(list, cx);
+        let panel = &mut self.jarvis.panel;
+        if panel.told.as_ref() == Some(&known) && panel.open.is_none() && !panel.focus {
+            return;
+        }
+        let (open, focus) = (panel.open.take(), std::mem::take(&mut panel.focus));
+        let message = serde_json::json!({
+            "theme": known.theme, "hosts": known.hosts, "tab": known.tab,
+            "open": open, "focus": focus,
+        });
+        panel.told = Some(known);
+        if focus {
+            self.browser.pages.focus(TabId::JARVIS, cx);
+        }
+        self.browser.pages.script(
+            TabId::JARVIS,
+            &format!("window.jarvisPanel?.({message})"),
+            cx,
+        );
+    }
+
+    /// The page loaded. It counts only at the server's own address.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn jarvis_loaded(&mut self, address: &str, cx: &mut Context<Self>) {
+        let at = Url::parse(address).ok().map(|url| url.origin());
+        let panel = &mut self.jarvis.panel;
+        panel.loaded = panel
+            .asked
+            .as_ref()
+            .is_some_and(|(base, _)| Some(base.origin()) == at);
+        panel.told = None;
+        cx.notify();
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn jarvis_posted(
+        &mut self,
+        body: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.jarvis.panel.loaded {
+            return;
+        }
+        match serde_json::from_str(body) {
+            Ok(Asked::Go {
+                host,
+                workspace,
+                tab,
+            }) => self.go_to_jarvis_tab(&host, workspace, tab, cx),
+            Ok(Asked::Leave) => self.leave_jarvis(window, cx),
+            Ok(Asked::Close) => self.set_jarvis(false, window, cx),
+            Err(error) => tracing::debug!(%error, "Ignored a message from the Jarvis panel"),
+        }
+    }
+
+    /// A link in the page. A report opens as a page beside the terminal, as
+    /// one an agent prints does, and anything else in the system browser.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn jarvis_link(
+        &mut self,
+        url: crate::browser::WebUrl,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.browser_key().filter(|_| url.report_title().is_some()) {
+            Some((_, workspace)) => {
+                let device = self.endpoints[self.selected_endpoint].id.clone();
+                self.open_workspace_page(&device, &workspace, url, window, cx);
+            }
+            None => self.open_outside(&url, cx),
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn go_to_jarvis_tab(
+        &mut self,
+        host: &str,
+        workspace: String,
+        tab: String,
+        cx: &mut Context<Self>,
+    ) {
+        let endpoint = self.jarvis.list().and_then(|list| {
+            (0..self.endpoints.len()).find(|index| {
+                self.jarvis_host(list, *index)
+                    .is_some_and(|device| device.id == host)
+            })
+        });
+        let open = endpoint.filter(|index| {
+            self.jarvis_live(*index)
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| {
+                    snapshot
+                        .tabs
+                        .iter()
+                        .any(|open| open.tab_id == tab && open.workspace_id == workspace)
+                })
+        });
+        match open {
+            Some(index) => {
+                let device = self.endpoints[index].id.clone();
+                self.show_waiting(device, workspace, tab, cx);
+            }
+            None => self.show_flash(Flash::warning("That tab is no longer open"), cx),
+        }
+    }
+
+    /// The room the panel takes at the window's right edge.
+    pub(crate) fn jarvis_width(&self) -> f32 {
+        if self.jarvis_shown() {
+            self.jarvis_width.width(self.viewport_width)
+        } else {
+            0.
+        }
+    }
+
+    pub(crate) fn render_jarvis_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.jarvis_shown().then_some(())?;
+        let theme = &self.theme;
+        let note = match (
+            self.browser.failed.get(&TabId::JARVIS),
+            self.jarvis.reading().is_some_and(|reading| reading.failed),
+        ) {
+            (Some(message), _) => format!("Could not show this page: {message}").into(),
+            (None, true) => SharedString::from("Jarvis is not answering"),
+            (None, false) => "Connecting to Jarvis".into(),
+        };
+        #[cfg(any(target_os = "macos", windows))]
+        let (page, ready) = (self.page_area(TabId::JARVIS), self.jarvis_ready());
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let (page, ready): (Option<Div>, bool) = (None, false);
+        let panel = div()
+            .id("jarvis-panel")
+            .debug_selector(|| "jarvis-panel".into())
+            .flex()
+            .flex_none()
+            .h_full()
+            // The page covers whatever is drawn under it, so the edge to drag
+            // keeps a strip of its own.
+            .pl(px(crate::panel_resize::HANDLE))
+            .bg(rgb(theme.sidebar_background()))
+            .border_l_1()
+            .border_color(rgb(theme.active))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .when(!ready, |body| {
+                        body.child(
+                            div()
+                                .debug_selector(|| "jarvis-note".into())
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .px_4()
+                                .text_center()
+                                .text_color(rgb(theme.muted))
+                                .child(note),
+                        )
+                    })
+                    .children(page),
+            );
+        Some(
+            self.resizable_panel(panel, "jarvis-resize", PanelDrag::Jarvis, None, cx)
+                .into_any_element(),
+        )
+    }
+}

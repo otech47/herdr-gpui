@@ -288,7 +288,7 @@ impl HerdrWindow {
                 .id("file-transfer")
                 .debug_selector(|| "file-transfer".into())
                 .absolute()
-                .right(px(12.))
+                .right(px(self.jarvis_width() + 12.))
                 .top(px(72.))
                 .w((window.viewport_size().width - px(24.))
                     .max(px(0.))

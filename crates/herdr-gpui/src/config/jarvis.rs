@@ -1,4 +1,4 @@
-//! `[jarvis]`: where the sidebar's Jarvis section reads the user's requests.
+//! `[jarvis]`: where the Jarvis panel reads the user's requests.
 use crate::{Error, Result};
 use serde::Deserialize;
 use url::Url;
@@ -11,8 +11,8 @@ pub(super) struct JarvisSettings {
     urls: Vec<String>,
 }
 
-/// The addresses in the order they are tried. None leaves the section, and
-/// its button, out of the app.
+/// The addresses in the order they are tried. None leaves the panel's button
+/// out of the app.
 pub(super) fn urls(settings: JarvisSettings) -> Result<Vec<Url>> {
     if settings.urls.len() > MAX_URLS {
         return Err(Error::TooManyJarvisUrls(MAX_URLS));

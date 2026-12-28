@@ -48,7 +48,7 @@ impl HerdrWindow {
         }
     }
 
-    fn open_outside(&mut self, url: &WebUrl, cx: &mut Context<Self>) {
+    pub(crate) fn open_outside(&mut self, url: &WebUrl, cx: &mut Context<Self>) {
         let now = Instant::now();
         let again = self
             .browser

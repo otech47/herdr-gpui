@@ -376,7 +376,8 @@ impl HerdrWindow {
             })
     }
 
-    /// The pages live in some group, which the window presents.
+    /// The pages live in some group, and the Jarvis panel's, which the window
+    /// presents.
     #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn live_pages(&self, cx: &App) -> Vec<TabId> {
         self.group_slots()
@@ -385,6 +386,7 @@ impl HerdrWindow {
                 Shown::Page(id) => Some(id),
                 _ => None,
             })
+            .chain(self.jarvis_ready().then_some(TabId::JARVIS))
             .collect()
     }
 

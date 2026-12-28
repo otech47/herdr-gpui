@@ -241,9 +241,9 @@ impl HerdrWindow {
         #[cfg(not(any(target_os = "macos", windows)))]
         let (annotate_button, panel): (Option<Stateful<Div>>, Option<AnyElement>) = (None, None);
         #[cfg(any(target_os = "macos", windows))]
-        let page = self.browser.pages.page(id).cloned();
+        let page = self.page_area(id);
         #[cfg(not(any(target_os = "macos", windows)))]
-        let page: Option<AnyView> = None;
+        let page: Option<Div> = None;
         let failure = self.browser.failed.get(&id).cloned();
         let placeholder: SharedString = match (&failure, loaded) {
             (Some(message), _) => format!("Could not show this page: {message}").into(),
@@ -349,50 +349,8 @@ impl HerdrWindow {
                     }
                 },
             ));
-        #[cfg(any(target_os = "macos", windows))]
-        let (picture, bounds) = (self.frozen_picture(id), self.browser.page_bounds.clone());
-        // The window's cursor covers the page's own, so it shows the one the
-        // page asked for. A frozen picture takes no input.
-        #[cfg(any(target_os = "macos", windows))]
-        let cursor = if picture.is_some() {
-            CursorStyle::Arrow
-        } else {
-            self.browser.pages.cursor(id)
-        };
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let cursor = CursorStyle::Arrow;
         let content = match (page, &failure) {
-            (Some(page), None) => div()
-                .flex_1()
-                .min_h_0()
-                .relative()
-                .cursor(cursor)
-                .child(page)
-                // Where the page draws, so a menu hides only the pages it
-                // covers; and, while one does, the page's picture in its place.
-                .map(|content| {
-                    #[cfg(any(target_os = "macos", windows))]
-                    let content = content
-                        .child(
-                            canvas(
-                                move |area, _, _| {
-                                    bounds.borrow_mut().insert(id, area);
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .inset_0(),
-                        )
-                        .children(picture.map(|picture| {
-                            img(picture)
-                                .debug_selector(|| "page-picture".into())
-                                .absolute()
-                                .inset_0()
-                                .size_full()
-                        }));
-                    content
-                })
-                .into_any_element(),
+            (Some(page), None) => page.into_any_element(),
             _ => div()
                 .flex_1()
                 .min_h_0()
@@ -432,6 +390,47 @@ impl HerdrWindow {
                     .children(panel),
             )
             .into_any_element()
+    }
+
+    /// The page itself, once this window has it.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn page_area(&self, id: TabId) -> Option<Div> {
+        let page = self.browser.pages.page(id)?.clone();
+        let (picture, bounds) = (self.frozen_picture(id), self.browser.page_bounds.clone());
+        // The window's cursor covers the page's own, so it shows the one the
+        // page asked for. A frozen picture takes no input.
+        let cursor = if picture.is_some() {
+            CursorStyle::Arrow
+        } else {
+            self.browser.pages.cursor(id)
+        };
+        Some(
+            div()
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .cursor(cursor)
+                .child(page)
+                // Where the page draws, so a menu hides only the pages it
+                // covers; and, while one does, the page's picture in its place.
+                .child(
+                    canvas(
+                        move |area, _, _| {
+                            bounds.borrow_mut().insert(id, area);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+                .children(picture.map(|picture| {
+                    img(picture)
+                        .debug_selector(|| "page-picture".into())
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                })),
+        )
     }
 
     fn submit_address(

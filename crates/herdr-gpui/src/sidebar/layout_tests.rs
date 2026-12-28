@@ -479,6 +479,7 @@ pub(crate) fn fixture_window(window: &mut Window, cx: &mut Context<HerdrWindow>)
         git: Default::default(),
         deliveries: Default::default(),
         notes_width: crate::panel_resize::NOTES,
+        jarvis_width: crate::panel_resize::JARVIS,
         review_files_width: crate::panel_resize::REVIEW_FILES,
         agent_sessions: None,
         session_tabs: Default::default(),

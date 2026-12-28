@@ -106,7 +106,7 @@ impl HerdrWindow {
     /// Deferred, since finding the space's window updates every window,
     /// this one included.
     #[cfg(unix)]
-    pub(in crate::sidebar) fn show_waiting(
+    pub(crate) fn show_waiting(
         &mut self,
         device: String,
         workspace: String,
@@ -125,7 +125,7 @@ impl HerdrWindow {
     }
 
     #[cfg(not(unix))]
-    pub(in crate::sidebar) fn show_waiting(
+    pub(crate) fn show_waiting(
         &mut self,
         device: String,
         _workspace: String,

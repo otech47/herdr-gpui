@@ -200,6 +200,7 @@ pub(crate) struct HerdrWindow {
     pub(crate) deliveries: crate::agent_notes::Deliveries,
     /// The notes panel beside a review or an annotated page; both share it.
     pub(crate) notes_width: crate::panel_resize::PanelWidth,
+    pub(crate) jarvis_width: crate::panel_resize::PanelWidth,
     /// The review's list of changed files.
     pub(crate) review_files_width: crate::panel_resize::PanelWidth,
     pub(crate) agent_sessions: Option<crate::agent_sessions::Picker>,
@@ -397,10 +398,13 @@ impl HerdrWindow {
             self.sidebar_spaces_height = chrome.spaces_height;
             self.sidebar_tabs_view = chrome.tabs_view;
             self.sidebar_tabs_sort = chrome.tabs_sort;
-            self.jarvis.shown = chrome.jarvis;
         }
         if self.notes_width.chosen().is_none() {
             self.notes_width.restore(chrome.notes_width);
+        }
+        self.jarvis.restore(chrome.jarvis);
+        if self.jarvis_width.chosen().is_none() {
+            self.jarvis_width.restore(chrome.jarvis_width);
         }
         if self.review_files_width.chosen().is_none() {
             self.review_files_width.restore(chrome.review_files_width);
@@ -534,6 +538,7 @@ impl HerdrWindow {
         if self.jarvis.poll(&self.config.jarvis) {
             cx.notify();
         }
+        self.poll_jarvis_panel(window, cx);
         self.update_checkpoints(cx);
         self.update_port_forwards(cx);
         if self.update_listening_ports(&watched_hosts) {
@@ -856,6 +861,7 @@ impl HerdrWindow {
             git: git::Git::default(),
             deliveries: Default::default(),
             notes_width: crate::panel_resize::NOTES,
+            jarvis_width: crate::panel_resize::JARVIS,
             review_files_width: crate::panel_resize::REVIEW_FILES,
             agent_sessions: None,
             session_tabs: Default::default(),

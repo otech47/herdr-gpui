@@ -5,7 +5,7 @@
 use gpui::{prelude::*, *};
 
 /// How wide the grabbable edge is, laid over the panel's border.
-const HANDLE: f32 = 6.;
+pub(crate) const HANDLE: f32 = 6.;
 /// The tint a resizable edge shows under the pointer, the sidebar's first.
 pub(crate) const RESIZE_HOVER: u32 = 0x78a9ff44;
 /// The share of the surrounding space a panel may take.
@@ -36,12 +36,16 @@ pub(crate) enum PanelDrag {
     DiffSides,
     /// The review's list of changed files.
     ReviewFiles,
+    /// The Jarvis panel at the window's right edge.
+    Jarvis,
 }
 
 /// The notes panel beside a review or an annotated page.
 pub(crate) const NOTES: PanelWidth = PanelWidth::new(300., 220.);
 /// The review's list of changed files.
 pub(crate) const REVIEW_FILES: PanelWidth = PanelWidth::new(240., 160.);
+/// The Jarvis panel, as wide as a phone.
+pub(crate) const JARVIS: PanelWidth = PanelWidth::new(380., 300.);
 /// The settings window's section list.
 pub(crate) const SETTINGS_NAVIGATION: PanelWidth = PanelWidth::new(184., 150.);
 
@@ -189,6 +193,7 @@ impl crate::HerdrWindow {
             #[cfg(any(target_os = "macos", windows))]
             PanelDrag::PageNotes => Some((&mut self.notes_width, Side::Right)),
             PanelDrag::ReviewFiles => Some((&mut self.review_files_width, Side::Left)),
+            PanelDrag::Jarvis => Some((&mut self.jarvis_width, Side::Right)),
             PanelDrag::SettingsNavigation | PanelDrag::DiffSides => None,
         }
     }
@@ -200,6 +205,7 @@ impl crate::HerdrWindow {
             #[cfg(any(target_os = "macos", windows))]
             PanelDrag::PageNotes => Some((self.notes_width, Side::Right)),
             PanelDrag::ReviewFiles => Some((self.review_files_width, Side::Left)),
+            PanelDrag::Jarvis => Some((self.jarvis_width, Side::Right)),
             PanelDrag::SettingsNavigation | PanelDrag::DiffSides => None,
         }
     }

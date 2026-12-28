@@ -244,6 +244,12 @@ pub(crate) fn menus(layout: Layout) -> Vec<Menu> {
                         command: Command::ToggleSidebar,
                     },
                 ),
+                MenuItem::action(
+                    "Jarvis Panel",
+                    RunCommand {
+                        command: Command::JarvisPanel,
+                    },
+                ),
                 MenuItem::separator(),
                 MenuItem::action(
                     "Reconnect",

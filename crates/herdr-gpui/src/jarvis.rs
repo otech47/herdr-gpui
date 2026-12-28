@@ -1,15 +1,17 @@
 //! The user's requests to Jarvis, each with the tabs that carry its work.
 //!
-//! While a window shows the sidebar's Jarvis section, one worker thread shared
-//! by every window reads the list from the Jarvis server every few seconds.
-//! The UI thread only starts and stops it and takes its answers on later
-//! ticks, so a slow or unreachable server never blocks rendering.
+//! One worker thread shared by every window reads the list from the Jarvis
+//! server: every few seconds while the panel shows, and slowly while it is
+//! hidden, for the mark on its button. The UI thread only starts and stops it
+//! and takes its answers on later ticks, so a slow or unreachable server never
+//! blocks rendering. The conversations themselves are the panel's page.
 
+pub(crate) mod panel;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{Error, Result};
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     cell::RefCell,
     collections::BTreeSet,
@@ -17,16 +19,20 @@ use std::{
     rc::Rc,
     sync::{Arc, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use url::Url;
 
 const INTERVAL: Duration = Duration::from_secs(5);
+/// The pace while no window shows the panel.
+const HIDDEN_INTERVAL: Duration = Duration::from_secs(20);
 /// A server that did not answer is asked again after this long.
 const RETRY: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(4);
 /// Two weeks of requests take well under a tenth of this.
 const LIMIT: u64 = 4 * 1024 * 1024;
+/// An answer left unread this long no longer calls for the user.
+const OLD: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
 /// Where a request stands, in the order Jarvis lists them.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,20 +42,6 @@ pub(crate) enum Group {
     Unread,
     Running,
     Done,
-}
-
-impl Group {
-    pub(crate) const ALL: [Self; 4] = [Self::NeedsYou, Self::Unread, Self::Running, Self::Done];
-
-    /// The heading, in the words the phone app uses.
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::NeedsYou => "needs you",
-            Self::Unread => "new",
-            Self::Running => "at work",
-            Self::Done => "done",
-        }
-    }
 }
 
 impl From<String> for Group {
@@ -67,43 +59,26 @@ impl From<String> for Group {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct Request {
     pub(crate) id: String,
-    pub(crate) title: String,
     pub(crate) group: Group,
-    /// What was last said or asked.
-    #[serde(default)]
-    pub(crate) line: String,
-    #[serde(default)]
-    pub(crate) unread: bool,
     #[serde(default)]
     updated: f64,
-    #[serde(default, rename = "where")]
-    pub(crate) place: Option<Place>,
+    /// A session of its waits on an answer.
+    #[serde(default, deserialize_with = "present")]
+    waiting: bool,
+    /// The open tabs that carry its work.
     #[serde(default)]
-    waiting: Option<Waiting>,
-    /// The open tabs that carry its work, the latest one last.
-    #[serde(default)]
-    pub(crate) sessions: Vec<Tab>,
+    sessions: Vec<Tab>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub(crate) struct Place {
-    pub(crate) host: String,
-    pub(crate) host_name: String,
-    pub(crate) space: String,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-struct Waiting {
-    session: String,
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> std::result::Result<bool, D::Error> {
+    Ok(Option::<serde::de::IgnoredAny>::deserialize(value)?.is_some())
 }
 
 /// A tab as its own daemon names it, on the device Jarvis calls `host`.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
-pub(crate) struct Tab {
-    session: String,
-    pub(crate) host: String,
-    pub(crate) workspace_id: String,
-    pub(crate) tab_id: String,
+struct Tab {
+    host: String,
+    tab_id: String,
 }
 
 /// One device under the names Jarvis, Herdr and the device itself use.
@@ -127,30 +102,7 @@ pub(crate) struct List {
     pub(crate) machine: Option<String>,
 }
 
-impl Request {
-    /// Its tabs, the one to show first: where it waits for the user, then the
-    /// latest.
-    pub(crate) fn tabs(&self) -> impl Iterator<Item = &Tab> {
-        let waiting = self.waiting.as_ref().map(|waiting| &waiting.session);
-        let waits = move |tab: &&Tab| Some(&tab.session) == waiting;
-        self.sessions
-            .iter()
-            .filter(waits)
-            .chain(self.sessions.iter().rev().filter(move |tab| !waits(tab)))
-    }
-}
-
 impl List {
-    pub(crate) fn in_group(&self, group: Group) -> impl Iterator<Item = &Request> {
-        self.requests
-            .iter()
-            .filter(move |request| request.group == group)
-    }
-
-    pub(crate) fn request(&self, id: &str) -> Option<&Request> {
-        self.requests.iter().find(|request| request.id == id)
-    }
-
     /// The request a tab works on. One tab can carry several over its life:
     /// what needs the user wins, then the latest.
     pub(crate) fn of_tab(&self, host: &str, tab: &str) -> Option<&Request> {
@@ -165,13 +117,17 @@ impl List {
             .min_by(|a, b| a.group.cmp(&b.group).then(b.updated.total_cmp(&a.updated)))
     }
 
-    /// The page of one request, or of a new one.
-    pub(crate) fn page(&self, id: Option<&str>) -> Option<Url> {
-        let mut url = self.base.as_ref()?.join("/request/").ok()?;
-        if let Some(id) = id {
-            url.query_pairs_mut().append_pair("id", id);
-        }
-        Some(url)
+    /// Whether something calls for the user, and how: a question or an
+    /// unread answer, unless it has waited for days.
+    pub(crate) fn calls(&self, now: SystemTime) -> Option<Group> {
+        let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let since = now.saturating_sub(OLD).as_secs_f64();
+        self.requests
+            .iter()
+            .filter(|request| matches!(request.group, Group::NeedsYou | Group::Unread))
+            .filter(|request| request.waiting || request.updated > since)
+            .map(|request| request.group)
+            .min()
     }
 }
 
@@ -195,17 +151,24 @@ impl Server {
         }
     }
 
-    /// The list from the first address that serves it. A standby server
-    /// refuses the request, which moves on to the next address.
     fn list(&mut self) -> Result<List> {
+        let list = self.get("/v1/requests")?;
+        Ok(List {
+            base: Some(self.urls[self.current].clone()),
+            ..list
+        })
+    }
+
+    /// The answer of the first address that serves `path`. A standby server
+    /// refuses the request, which moves on to the next address.
+    fn get<T: DeserializeOwned>(&mut self, path: &str) -> Result<T> {
         let mut refusal = Error::JarvisUnset;
         for offset in 0..self.urls.len() {
             let index = (self.current + offset) % self.urls.len();
-            match self.read(&self.urls[index]) {
-                Ok(mut list) => {
+            match self.read(&self.urls[index], path) {
+                Ok(answer) => {
                     self.current = index;
-                    list.base = Some(self.urls[index].clone());
-                    return Ok(list);
+                    return Ok(answer);
                 }
                 Err(error) => refusal = error,
             }
@@ -213,8 +176,8 @@ impl Server {
         Err(refusal)
     }
 
-    fn read(&self, base: &Url) -> Result<List> {
-        let url = base.join("/v1/requests").map_err(Error::JarvisPath)?;
+    fn read<T: DeserializeOwned>(&self, base: &Url, path: &str) -> Result<T> {
+        let url = base.join(path).map_err(Error::JarvisPath)?;
         let mut response = self
             .agent
             .get(url.as_str())
@@ -229,21 +192,6 @@ impl Server {
             .read_to_string(&mut body)
             .map_err(|source| network(ureq::Error::Io(source)))?;
         serde_json::from_str(&body).map_err(Error::JarvisAnswer)
-    }
-
-    fn seen(&self, id: &str) -> Result<()> {
-        let mut url = self.urls[self.current].clone();
-        url.path_segments_mut()
-            .map_err(|()| Error::JarvisUnset)?
-            .clear()
-            .extend(["v1", "requests", id, "seen"]);
-        self.agent
-            .post(url.as_str())
-            .header("Content-Type", "application/json")
-            .header("X-Jarvis-Client", "herdr")
-            .send("{}")
-            .map_err(network)?;
-        Ok(())
     }
 }
 
@@ -269,23 +217,21 @@ fn machine() -> Option<String> {
     Some(name.split('.').next()?.to_owned())
 }
 
-/// The user read this request.
-struct Seen(String);
-
-/// Dropping it ends the thread, which waits on `orders` between reads.
+/// Dropping it ends the thread, which waits on `paces` between reads.
 struct Worker {
-    orders: mpsc::Sender<Seen>,
+    /// How long to wait between reads from now on.
+    paces: mpsc::Sender<Duration>,
     results: mpsc::Receiver<Result<List>>,
 }
 
-fn spawn(urls: Vec<Url>) -> Option<Worker> {
-    let (orders, received) = mpsc::channel();
+fn spawn(urls: Vec<Url>, pace: Duration) -> Option<Worker> {
+    let (paces, received) = mpsc::channel();
     let (sender, results) = mpsc::sync_channel(4);
     let spawned = thread::Builder::new()
         .name("herdr-jarvis".into())
-        .spawn(move || run(Server::new(urls), &received, &sender));
+        .spawn(move || run(Server::new(urls), pace, &received, &sender));
     match spawned {
-        Ok(_) => Some(Worker { orders, results }),
+        Ok(_) => Some(Worker { paces, results }),
         Err(error) => {
             tracing::warn!(category = "jarvis", %error, "could not start the Jarvis reader");
             None
@@ -295,7 +241,8 @@ fn spawn(urls: Vec<Url>) -> Option<Worker> {
 
 fn run(
     mut server: Server,
-    orders: &mpsc::Receiver<Seen>,
+    mut pace: Duration,
+    paces: &mpsc::Receiver<Duration>,
     results: &mpsc::SyncSender<Result<List>>,
 ) {
     let machine = machine();
@@ -304,21 +251,20 @@ fn run(
             machine: machine.clone(),
             ..list
         });
-        let due = Instant::now() + if result.is_ok() { INTERVAL } else { RETRY };
+        let read = Instant::now();
+        let failed = result.is_err();
         match results.try_send(result) {
             // The UI is behind; it will take the next one.
             Ok(()) | Err(mpsc::TrySendError::Full(_)) => {}
             Err(mpsc::TrySendError::Disconnected(_)) => return,
         }
-        match orders.recv_timeout(due.saturating_duration_since(Instant::now())) {
-            // Read again at once, so the list agrees with what was just read.
-            Ok(Seen(id)) => {
-                if let Err(error) = server.seen(&id) {
-                    tracing::warn!(category = "jarvis", %error, "could not mark a request read");
-                }
+        loop {
+            let due = read + if failed { pace.max(RETRY) } else { pace };
+            match paces.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                Ok(new) => pace = new,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
     }
 }
@@ -348,26 +294,18 @@ impl Reading {
             }
         }
     }
-
-    /// Shows a request as read before the server says so.
-    fn see(&mut self, id: &str) {
-        for request in self.list.iter_mut().flat_map(|list| &mut list.requests) {
-            if request.id == id {
-                request.unread = false;
-                if request.group == Group::Unread {
-                    request.group = Group::Done;
-                }
-            }
-        }
-    }
 }
 
-type Spawner = Box<dyn Fn(Vec<Url>) -> Option<Worker>>;
+type Spawner = Box<dyn Fn(Vec<Url>, Duration) -> Option<Worker>>;
 
 struct Hub {
     next_watcher: u64,
     watchers: BTreeSet<u64>,
+    /// The user's switch for the panel, one for every window. None until a
+    /// window restores it or the user presses it.
+    shown: Option<bool>,
     urls: Vec<Url>,
+    pace: Duration,
     /// None while no window watches, or once the thread could not start.
     worker: Option<Worker>,
     reading: Arc<Reading>,
@@ -382,11 +320,13 @@ impl Default for Hub {
 }
 
 impl Hub {
-    fn with_spawner(spawner: impl Fn(Vec<Url>) -> Option<Worker> + 'static) -> Self {
+    fn with_spawner(spawner: impl Fn(Vec<Url>, Duration) -> Option<Worker> + 'static) -> Self {
         Self {
             next_watcher: 0,
             watchers: BTreeSet::new(),
+            shown: None,
             urls: Vec::new(),
+            pace: HIDDEN_INTERVAL,
             worker: None,
             reading: Arc::default(),
             revision: 0,
@@ -397,10 +337,20 @@ impl Hub {
     fn watch(&mut self, watcher: u64, urls: &[Url]) {
         let started = !self.watchers.is_empty();
         self.watchers.insert(watcher);
+        let pace = match self.shown {
+            Some(true) => INTERVAL,
+            _ => HIDDEN_INTERVAL,
+        };
         if !started || self.urls != urls {
             self.urls = urls.to_vec();
-            self.worker = (self.spawner)(self.urls.clone());
+            self.worker = (self.spawner)(self.urls.clone(), pace);
+        } else if self.pace != pace
+            && let Some(worker) = &self.worker
+        {
+            // A reader that ended has nothing left to pace.
+            let _ = worker.paces.send(pace);
         }
+        self.pace = pace;
     }
 
     fn leave(&mut self, watcher: u64) {
@@ -429,10 +379,7 @@ impl gpui::Global for Shared {}
 
 /// One window's view of the app-shared Jarvis reader.
 pub(crate) struct Jarvis {
-    /// The user's switch for this whole view, off until they turn it on.
-    pub(crate) shown: bool,
-    /// Whether finished requests are listed under their heading.
-    pub(crate) done_open: bool,
+    pub(crate) panel: panel::Panel,
     hub: Rc<RefCell<Hub>>,
     watcher: u64,
     reading: Option<(u64, Arc<Reading>)>,
@@ -458,8 +405,7 @@ impl Jarvis {
             hub.next_watcher
         };
         Self {
-            shown: false,
-            done_open: false,
+            panel: Default::default(),
             hub,
             watcher,
             reading: None,
@@ -479,6 +425,23 @@ impl Jarvis {
         }
     }
 
+    /// Whether the panel is on, in every window.
+    pub(crate) fn shown(&self) -> bool {
+        self.hub.borrow().shown == Some(true)
+    }
+
+    pub(crate) fn show(&mut self, shown: bool) {
+        let mut hub = self.hub.borrow_mut();
+        hub.shown = Some(shown);
+        // Every other window draws the change on its next tick.
+        hub.revision += 1;
+    }
+
+    /// Applies a saved switch, unless a window or the user already set it.
+    pub(crate) fn restore(&mut self, shown: bool) {
+        self.hub.borrow_mut().shown.get_or_insert(shown);
+    }
+
     pub(crate) fn reading(&self) -> Option<&Reading> {
         self.reading.as_ref().map(|(_, reading)| reading.as_ref())
     }
@@ -487,10 +450,10 @@ impl Jarvis {
         self.reading()?.list.as_ref()
     }
 
-    /// Reads from `urls` while this window shows the section, and takes
-    /// finished answers. Returns whether anything this window shows changed.
+    /// Reads from `urls` and takes finished answers. Returns whether anything
+    /// this window shows changed.
     pub(crate) fn poll(&mut self, urls: &[Url]) -> bool {
-        if !self.shown || urls.is_empty() {
+        if urls.is_empty() {
             let had = self.reading.is_some();
             self.release();
             return had;
@@ -505,26 +468,14 @@ impl Jarvis {
         self.reading = Some((revision, hub.reading.clone()));
         true
     }
-
-    /// Marks a request read, here and on the phone.
-    pub(crate) fn see(&mut self, id: &str) {
-        let mut hub = self.hub.borrow_mut();
-        if let Some(worker) = &hub.worker {
-            // A reader that just ended leaves the request unread, as it was.
-            let _ = worker.orders.send(Seen(id.to_owned()));
-        }
-        Arc::make_mut(&mut hub.reading).see(id);
-        hub.revision += 1;
-        self.reading = Some((hub.revision, hub.reading.clone()));
-    }
 }
 
 #[cfg(test)]
 impl Jarvis {
     /// Shows a fixed list with no reader behind it.
     pub(crate) fn hold(&mut self, list: List) {
-        self.shown = true;
-        let mut hub = Hub::with_spawner(|_| None);
+        let mut hub = Hub::with_spawner(|_, _| None);
+        hub.shown = Some(true);
         hub.reading = Arc::new(Reading {
             list: Some(list),
             failed: false,
@@ -532,12 +483,5 @@ impl Jarvis {
         self.hub = Rc::new(RefCell::new(hub));
         self.watcher = 0;
         self.reading = Some((0, self.hub.borrow().reading.clone()));
-    }
-
-    /// Keeps the fixed list and marks the server silent.
-    pub(crate) fn hold_silent(&mut self) {
-        if let Some((_, reading)) = &mut self.reading {
-            Arc::make_mut(reading).failed = true;
-        }
     }
 }

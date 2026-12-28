@@ -785,6 +785,7 @@ impl Render for HerdrWindow {
                             .children(self.render_notices(cx))
                             .child(self.render_status_bar(cx)),
                     )
+                    .children(self.render_jarvis_panel(cx))
                     .children(resize_edge),
             )
             .when(merged, |root| root.children(self.render_worktree_banner()))

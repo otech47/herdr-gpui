@@ -217,7 +217,9 @@ impl HerdrWindow {
         let visible_limit =
             ((viewport.height.to_f64() as usize).saturating_sub(108) / 108).clamp(1, VISIBLE_LIMIT);
         let narrow = viewport.width < px(720.);
-        let width = (viewport.width - px(24.)).max(px(0.)).min(px(340.));
+        // The Jarvis panel's page would cover a card over it.
+        let panel = px(self.jarvis_width());
+        let width = (viewport.width - panel - px(24.)).max(px(0.)).min(px(340.));
         let visible: Vec<_> = self
             .endpoints
             .iter()
@@ -393,7 +395,7 @@ impl HerdrWindow {
                             position,
                             ToastHerdrPosition::TopRight | ToastHerdrPosition::BottomRight
                         ),
-                        |d| d.right(px(12.)),
+                        |d| d.right(panel + px(12.)),
                     )
                     .children(cards)
                     .into_any_element(),

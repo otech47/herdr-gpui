@@ -41,7 +41,7 @@ pub(crate) struct Browser {
     /// The group drawn before the window has a workspace to split.
     pub(super) fallback_group: GroupId,
     #[cfg(any(target_os = "macos", windows))]
-    pub(super) pages: super::Pages,
+    pub(crate) pages: super::Pages,
     /// Where each page drew last frame, to tell which ones a menu covers.
     #[cfg(any(target_os = "macos", windows))]
     page_bounds: std::rc::Rc<std::cell::RefCell<HashMap<TabId, Bounds<Pixels>>>>,
@@ -66,7 +66,7 @@ pub(crate) struct Browser {
     #[cfg(any(target_os = "macos", windows))]
     pub(super) opened_outside: Option<std::time::Instant>,
     /// Why a tab's page could not be created, shown in its place.
-    pub(super) failed: HashMap<TabId, SharedString>,
+    pub(crate) failed: HashMap<TabId, SharedString>,
     /// The workspaces of the last snapshot and the boot they came from: one
     /// missing from the next snapshot of the same boot was closed.
     workspaces: Option<(Scope, String, HashSet<String>)>,
@@ -286,7 +286,7 @@ impl HerdrWindow {
                     self.browser
                         .pages
                         .ids()
-                        .filter(|id| store.get(*id).is_none()),
+                        .filter(|id| *id != TabId::JARVIS && store.get(*id).is_none()),
                 )
                 .collect();
             if !gone.is_empty() {
@@ -360,6 +360,16 @@ impl HerdrWindow {
         let events: Vec<Event> = self.browser.pages.drain().collect();
         for event in events {
             match event {
+                Event::Loaded(TabId::JARVIS, url) => self.jarvis_loaded(&url, cx),
+                Event::Posted(TabId::JARVIS, body) => self.jarvis_posted(&body, window, cx),
+                Event::Link(TabId::JARVIS, super::native::LinkAction::Open, url) => {
+                    self.jarvis_link(url, window, cx);
+                }
+                Event::NewWindow(TabId::JARVIS, url) => {
+                    if let Ok(url) = WebUrl::try_from(url.as_str()) {
+                        self.jarvis_link(url, window, cx);
+                    }
+                }
                 Event::Title(id, title) => {
                     Store::update(cx, |store| store.visited(id, None, Some(&title)));
                 }

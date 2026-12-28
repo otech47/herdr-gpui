@@ -6,9 +6,7 @@
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
     close_ready::CloseReady,
-    control,
-    jarvis::Shown,
-    label_text,
+    control, label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
     row_answer,
@@ -209,7 +207,7 @@ impl HerdrWindow {
             // Either offered line ends in a check and a cross.
             let answered = request.is_some() || own && ready.is_some();
             let answer = answered.then(|| row_answer::trailing(&context));
-            // A tab working on a request to Jarvis opens the conversation.
+            // A tab working on a request to Jarvis shows it in the panel.
             let request_id = member
                 .is_none_or(|member| member.first)
                 .then(|| self.jarvis_request_of(row.endpoint, &row.tab.tab_id))
@@ -306,7 +304,7 @@ impl HerdrWindow {
                 });
             let conversation = asked.as_ref().map(|(slot, request)| {
                 let key = format!("tab-{endpoint_id}-{id}");
-                slot.place(self.jarvis_button(&key, request, Shown::Always, slot.size, cx))
+                slot.place(self.jarvis_button(&key, request, slot.size, cx))
             });
             let element = Cell::new(
                 rows,

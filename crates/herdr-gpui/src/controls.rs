@@ -26,6 +26,7 @@ pub enum Command {
     CloseTab,
     TabNumber(u8),
     ToggleSidebar,
+    JarvisPanel,
     IncreaseFontSize,
     DecreaseFontSize,
     ResetFontSize,
@@ -505,6 +506,12 @@ pub const COMMANDS: &[CommandInfo] = &[
         shortcuts: &["cmd-b"],
     },
     CommandInfo {
+        command: Command::JarvisPanel,
+        name: "jarvis_panel",
+        label: "Jarvis Panel",
+        shortcuts: &["cmd-j"],
+    },
+    CommandInfo {
         command: Command::IncreaseFontSize,
         name: "increase_font_size",
         label: "Increase Font Size",
@@ -737,6 +744,7 @@ pub fn request(command: Command, snapshot: &ClientShellSnapshot) -> Option<(Meth
         | Command::Find
         | Command::CopyMode
         | Command::ToggleSidebar
+        | Command::JarvisPanel
         | Command::IncreaseFontSize
         | Command::DecreaseFontSize
         | Command::ResetFontSize

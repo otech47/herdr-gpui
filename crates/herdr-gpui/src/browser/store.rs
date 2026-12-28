@@ -17,6 +17,12 @@ const MAX_TITLE_CHARS: usize = 200;
 #[serde(transparent)]
 pub(crate) struct TabId(u64);
 
+impl TabId {
+    /// The Jarvis panel's page, which is no tab. The store counts up from 1
+    /// and never reaches it.
+    pub(crate) const JARVIS: Self = Self(u64::MAX);
+}
+
 #[cfg(test)]
 impl TabId {
     pub(crate) fn test(id: u64) -> Self {

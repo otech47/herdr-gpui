@@ -39,27 +39,26 @@ fn a_tab_shows_what_needs_the_user_then_the_latest_request() {
     assert_eq!(of("t2"), Some("asks"));
     assert_eq!(of("t3"), None);
     assert!(list.of_tab("mini", "t1").is_none());
-    assert_eq!(list.request("other").unwrap().group, Group::Done);
+    assert_eq!(list.requests[3].group, Group::Done);
 }
 
 #[test]
-fn the_tab_that_waits_comes_before_the_latest() {
-    let mut value = request("a", "running", 1., &["t1", "t2", "t3"]);
-    let tabs = |value: &serde_json::Value| {
-        let request: Request = serde_json::from_value(value.clone()).unwrap();
-        request
-            .tabs()
-            .map(|tab| tab.tab_id.clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(tabs(&value), ["t3", "t2", "t1"]);
-    value["waiting"] = serde_json::json!({"session": "studio:t2", "question": "Which?"});
-    assert_eq!(tabs(&value), ["t2", "t3", "t1"]);
+fn an_answer_calls_until_it_is_days_old_and_a_question_until_it_is_answered() {
+    let now = UNIX_EPOCH + OLD * 2;
+    let recent = (OLD * 2).as_secs_f64() - 60.;
+    let calls = |requests| list(requests).calls(now);
+    assert_eq!(calls(vec![request("a", "needs_you", 1., &[])]), None);
+    let mut waits = request("a", "needs_you", 1., &[]);
+    waits["waiting"] = serde_json::json!({"session": "studio:t2", "question": "Which?"});
+    let answered = request("b", "unread", recent, &[]);
+    assert_eq!(calls(vec![answered.clone(), waits]), Some(Group::NeedsYou));
+    assert_eq!(calls(vec![answered]), Some(Group::Unread));
+    assert_eq!(calls(vec![request("c", "running", recent, &[])]), None);
 }
 
 /// Answers each connection with the next status and body, and returns what
 /// was asked: the request line and the client header.
-fn serve(answers: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<String>>) {
+pub(crate) fn serve(answers: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
     let served = thread::spawn(move || {
@@ -106,25 +105,18 @@ fn a_standby_server_is_passed_over_and_the_one_that_answered_is_asked_first() {
         {"id": "studio", "name": "Studio", "machine": "oz"}]})
     .to_string();
     let (standby, refused) = serve(vec![(503, "{}".into())]);
-    let (home, served) = serve(vec![(200, body.clone()), (200, "{}".into()), (200, body)]);
+    let (home, served) = serve(vec![(200, body.clone()), (200, body)]);
     let mut server = Server::new(vec![standby, home.clone()]);
     let list = server.list().unwrap();
     assert_eq!(list.base, Some(home.clone()));
     assert_eq!(list.requests[0].group, Group::Unread);
     assert_eq!(list.devices[0].machine, "oz");
-    assert_eq!(
-        list.page(Some("a b")).unwrap().as_str(),
-        format!("{home}request/?id=a+b")
-    );
-    assert_eq!(list.page(None).unwrap().as_str(), format!("{home}request/"));
-    server.seen("a/b").unwrap();
     server.list().unwrap();
     assert_eq!(refused.join().unwrap().len(), 1);
     assert_eq!(
         served.join().unwrap(),
         [
             "GET /v1/requests HTTP/1.1\r\nx-jarvis-client: herdr",
-            "POST /v1/requests/a%2Fb/seen HTTP/1.1\r\nx-jarvis-client: herdr",
             "GET /v1/requests HTTP/1.1\r\nx-jarvis-client: herdr",
         ]
     );
@@ -137,7 +129,7 @@ fn an_unreadable_answer_is_an_error() {
     assert!(matches!(error, Error::JarvisAnswer(_)), "{error}");
 }
 
-type Fake = (mpsc::SyncSender<Result<List>>, mpsc::Receiver<Seen>);
+type Fake = (mpsc::SyncSender<Result<List>>, mpsc::Receiver<Duration>);
 type Fakes = Rc<RefCell<Vec<Fake>>>;
 
 /// Two windows on one hub whose worker the test plays.
@@ -145,12 +137,13 @@ fn windows() -> (Jarvis, Jarvis, Fakes, Rc<Cell<usize>>) {
     let fakes = Fakes::default();
     let started = Rc::new(Cell::new(0));
     let (made, count) = (fakes.clone(), started.clone());
-    let hub = Rc::new(RefCell::new(Hub::with_spawner(move |_| {
+    let hub = Rc::new(RefCell::new(Hub::with_spawner(move |_, pace| {
         count.set(count.get() + 1);
         let (sender, results) = mpsc::sync_channel(4);
-        let (orders, received) = mpsc::channel();
+        let (paces, received) = mpsc::channel();
+        paces.send(pace).unwrap();
         made.borrow_mut().push((sender, received));
-        Some(Worker { orders, results })
+        Some(Worker { paces, results })
     })));
     (
         Jarvis::from_hub(hub.clone()),
@@ -161,43 +154,47 @@ fn windows() -> (Jarvis, Jarvis, Fakes, Rc<Cell<usize>>) {
 }
 
 #[test]
-fn windows_share_one_reader_which_runs_only_while_one_shows_the_section() {
+fn windows_share_one_reader_and_one_switch_which_sets_its_pace() {
     let (mut first, mut second, fakes, started) = windows();
     let urls = [Url::parse("http://a.example").unwrap()];
-    assert!(!first.poll(&urls));
+    assert!(!first.poll(&[]));
     assert_eq!(started.get(), 0);
-    first.shown = true;
-    second.shown = true;
     assert!(first.poll(&urls) && second.poll(&urls));
     assert_eq!(started.get(), 1);
+    let pace = |index: usize| fakes.borrow()[index].1.try_iter().last();
+    assert_eq!(pace(0), Some(HIDDEN_INTERVAL));
     let answer = list(vec![request("a", "unread", 1., &[])]);
     fakes.borrow()[0].0.send(Ok(answer.clone())).unwrap();
     assert!(first.poll(&urls) && second.poll(&urls));
     fakes.borrow()[0].0.send(Ok(answer)).unwrap();
     assert!(!first.poll(&urls), "the same list changes nothing");
 
-    first.shown = false;
-    assert!(first.poll(&urls));
-    assert!(first.list().is_none());
+    first.show(true);
+    assert!(second.shown());
+    assert!(second.poll(&urls), "the other window draws the panel too");
+    assert_eq!(pace(0), Some(INTERVAL));
+    second.restore(false);
+    assert!(first.shown(), "a saved switch does not undo the user's");
+
+    drop(first);
+    assert_eq!(pace(0), None);
     let ended = |index: usize| {
         let result = Err(Error::JarvisUnset);
         fakes.borrow()[index].0.send(result).is_err()
     };
     assert!(!ended(0));
-    drop(second);
+    assert!(second.poll(&[]) && second.list().is_none());
     assert!(ended(0));
-    first.shown = true;
-    first.poll(&urls);
-    assert_eq!(started.get(), 2);
-    first.poll(&[Url::parse("http://b.example").unwrap()]);
+    second.poll(&urls);
+    second.poll(&[Url::parse("http://b.example").unwrap()]);
     assert_eq!(started.get(), 3, "a new address restarts the reader");
+    assert_eq!(pace(2), Some(INTERVAL));
 }
 
 #[test]
 fn a_silent_server_keeps_the_last_list() {
     let (mut window, _other, fakes, _) = windows();
     let urls = [Url::parse("http://a.example").unwrap()];
-    window.shown = true;
     window.poll(&urls);
     let send = |result| fakes.borrow()[0].0.send(result).unwrap();
     send(Ok(list(vec![request("a", "unread", 1., &[])])));
@@ -210,28 +207,4 @@ fn a_silent_server_keeps_the_last_list() {
     send(Ok(list(vec![request("a", "unread", 1., &[])])));
     assert!(window.poll(&urls));
     assert!(!window.reading().unwrap().failed);
-}
-
-#[test]
-fn a_read_request_leaves_the_new_ones_at_once_and_on_the_server() {
-    let (mut window, _other, fakes, _) = windows();
-    let urls = [Url::parse("http://a.example").unwrap()];
-    window.shown = true;
-    window.poll(&urls);
-    let requests = vec![
-        request("a", "unread", 1., &[]),
-        request("b", "unread", 1., &[]),
-    ];
-    fakes.borrow()[0].0.send(Ok(list(requests))).unwrap();
-    window.poll(&urls);
-    window.see("a");
-    let groups: Vec<_> = window
-        .list()
-        .unwrap()
-        .requests
-        .iter()
-        .map(|request| request.group)
-        .collect();
-    assert_eq!(groups, [Group::Done, Group::Unread]);
-    assert_eq!(fakes.borrow()[0].1.try_recv().unwrap().0, "a");
 }

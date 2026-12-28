@@ -248,10 +248,11 @@ project_roots = []
 # url = "http://127.0.0.1:7477"
 # icon = "pulse"
 
-# Requests to a Jarvis server in the sidebar. With an address here the titlebar
-# gets a button that shows or hides the section. It is hidden at first, and
-# nothing is read while it is hidden. List the addresses in the order to ask
-# them, up to four.
+# Your requests to a Jarvis server, in a panel beside the terminal. With an
+# address here the titlebar gets a button that shows or hides the panel, and
+# Cmd-J moves the keyboard into it. It is hidden at first. A mark on the button
+# says when an answer or a question waits. List the addresses in the order to
+# ask them, up to four.
 # [jarvis]
 # urls = ["http://jarvis.example:8787"]
 
