@@ -29,7 +29,6 @@ fn seed_marks(view: &mut HerdrWindow) {
         under: vec!["claude".into()],
         ..Watched::default()
     };
-    view.usage.seed(Host::Local, &[("claude", 100.)]);
     view.monitoring.seed(
         Host::Local,
         Watchers::from_iter([

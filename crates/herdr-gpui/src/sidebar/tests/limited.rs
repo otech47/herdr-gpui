@@ -2,7 +2,7 @@ use super::*;
 use crate::usage::Host;
 
 #[gpui::test]
-fn an_agent_is_limited_only_while_it_waits_on_a_used_up_plan(cx: &mut gpui::TestAppContext) {
+fn an_agent_is_limited_only_while_it_waits_on_a_usage_limit(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = layout_tests::fixture_window(window, cx);
         view.usage.seed(
@@ -66,21 +66,22 @@ fn an_agent_is_limited_only_while_it_waits_on_a_used_up_plan(cx: &mut gpui::Test
     view.read_with(cx, |view, _| {
         for status in waiting {
             assert_eq!(view.mark(0, Some(&claude), status), Mark::Limited);
-            // ssh:test was never read.
+            // ssh:test was never scanned.
             assert_eq!(view.mark(1, Some(&claude), status), Mark::Status(status));
         }
         for status in busy {
             assert_eq!(view.mark(0, Some(&claude), status), Mark::Status(status));
         }
     });
+    // The plan is read minutes apart, so it can lag behind the stop.
     view.update(cx, |view, _| {
-        view.usage.seed(Host::Local, &[("claude", 40.)]);
+        view.usage
+            .seed(Host::Local, &[("claude", 40.), ("codex", 40.)]);
     });
     view.read_with(cx, |view, _| {
-        assert_eq!(
-            view.mark(0, Some(&claude), AgentStatus::Idle),
-            Mark::Status(AgentStatus::Idle)
-        );
+        let mark = |agent| view.mark(0, Some(agent), AgentStatus::Idle);
+        assert_eq!(mark(&claude), Mark::Limited);
+        assert_eq!(mark(&codex), Mark::Status(AgentStatus::Idle));
     });
 }
 

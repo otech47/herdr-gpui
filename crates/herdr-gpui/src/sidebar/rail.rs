@@ -486,7 +486,7 @@ fn status_word(mark: impl Into<Mark>) -> Option<&'static str> {
 }
 
 /// An agent's status word: its integration's state label when it set one.
-/// A used-up plan always says limited, a shell left running monitoring.
+/// A usage limit always says limited, a shell left running monitoring.
 fn agent_status_word(agent: &ClientShellAgent, mark: Mark) -> Option<Cow<'static, str>> {
     if matches!(mark, Mark::Limited | Mark::Monitoring) {
         return Some(Cow::Borrowed(status_text(mark)));

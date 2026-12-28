@@ -79,10 +79,9 @@ fn an_idle_agent_with_a_shell_running_under_it_is_monitoring(cx: &mut gpui::Test
 }
 
 #[gpui::test]
-fn a_used_up_plan_outranks_a_shell_left_running(cx: &mut gpui::TestAppContext) {
+fn a_usage_limit_outranks_a_shell_left_running(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = layout_tests::fixture_window(window, cx);
-        view.usage.seed(Host::Local, &[("claude", 100.)]);
         let found = [watched("t0", "claude", true)];
         view.monitoring
             .seed(Host::Local, Watchers::from_iter(found));

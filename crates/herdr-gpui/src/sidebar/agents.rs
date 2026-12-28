@@ -175,7 +175,7 @@ pub(super) fn status_style(mark: impl Into<Mark>, theme: &Theme) -> (f32, bool, 
     (diameter, filled, theme.ink(mark.style().color.0))
 }
 
-/// The agent's icon color: its own hue, or the limited gray once its plan is used up.
+/// The agent's icon color: its own hue, or the limited gray on a usage limit.
 pub(super) fn icon_tint(
     icon: crate::icons::AgentIcon,
     text: u32,

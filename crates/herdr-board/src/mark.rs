@@ -26,7 +26,7 @@ impl From<AgentStatus> for Mark {
 /// of the agent's host, and in the plan it draws on there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
-    /// Its session stopped on a usage limit and was not prompted since.
+    /// Its session is stopped on a usage limit.
     pub stopped: bool,
     /// A window of its plan has nothing left.
     pub used_up: bool,
@@ -49,8 +49,14 @@ impl Mark {
             return Self::Status(status);
         };
         let seen = seen(agent, kind);
-        // Another model can carry a Claude session past one model's limit.
-        if seen.used_up && (kind != "claude" || seen.stopped) {
+        // Another model can carry a Claude session past one model's limit, so
+        // a used-up plan says nothing of the session.
+        let limited = if kind == "claude" {
+            seen.stopped
+        } else {
+            seen.used_up
+        };
+        if limited {
             Self::Limited
         } else if seen.watching && status == AgentStatus::Idle {
             Self::Monitoring

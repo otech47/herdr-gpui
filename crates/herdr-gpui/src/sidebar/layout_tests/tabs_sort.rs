@@ -41,10 +41,9 @@ fn six_tabs(cx: &mut gpui::TestAppContext) -> (Entity<HerdrWindow>, &mut gpui::V
             tab
         })
         .collect();
-        // p0 runs claude on t5, which stopped on claude's used-up plan.
+        // p0 runs claude on t5, which stopped on a usage limit.
         local.agents.truncate(1);
         local.agents[0].tab_id = "t5".into();
-        view.usage.seed(Host::Local, &[("claude", 100.)]);
         let tab = crate::monitoring::Tab {
             id: "t5".into(),
             socket: String::new(),

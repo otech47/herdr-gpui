@@ -1651,6 +1651,11 @@ Windows setup) nothing is saved and the window says so.
   end on one-line rows, Compact included. Minimal rows leave them off. They
   appear only while the daemon's `[ui.sidebar.spaces]` rows name `git_status`,
   as its defaults do, because the daemon computes them only then.
+- Tabs and agents carry two marks the daemon cannot give, both only while the
+  agent waits. A gray `limited` dot is a Claude session that stopped on a usage
+  limit, until the limit resets or you prompt it again, or any other agent whose
+  plan has nothing left. A blue `monitoring` ring is an idle agent that left a
+  shell running.
 - Agents panel header ends with its sort, `grouped` or `priority`, which a
   click flips; an active agent view names itself there instead. Client-local
   and persisted beside the sidebar width, as in the terminal client.

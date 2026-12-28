@@ -208,3 +208,69 @@ fn a_shell_of_another_tab_s_pane_stays_with_its_own_tab() {
     assert_eq!(watchers.0.get(&tab("w1:t1")), Some(&under("claude")));
     assert_eq!(watchers.0.get(&tab("w1:t2")), Some(&under("codex")));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_claude_session_is_stopped_from_its_limit_until_the_reset() {
+    use crate::HostShell;
+    use std::fs;
+
+    const PAST: &str = r#""quotaLimits":{"status":"rejected","resetsAt":1000000000}"#;
+    const AHEAD: &str = r#""quotaLimits":{"status":"rejected","resetsAt":4102444800}"#;
+    let limit = |reset: &str| {
+        format!(r#"{{"type":"assistant","error":"rate_limit",{reset},"isApiErrorMessage":true}}"#)
+    };
+    let prompt = r#"{"type":"user","message":{"role":"user","content":"go on"}}"#.to_owned();
+    let title = r#"{"type":"ai-title","aiTitle":"Fix the build"}"#.to_owned();
+    let sessions = [
+        // Entries of other types follow the last exchange.
+        (11, "idle", vec![prompt.clone(), limit(AHEAD), title]),
+        (12, "idle", vec![limit(PAST)]),
+        (13, "idle", vec![limit(AHEAD), prompt.clone()]),
+        (14, "busy", vec![limit(AHEAD)]),
+        (15, "idle", vec![limit(r#""apiErrorStatus":429"#)]),
+        (16, "idle", vec![prompt]),
+    ];
+
+    let root = std::env::temp_dir().join(format!("herdr-client-{}-limits", std::process::id()));
+    let (bin, claude) = (root.join("bin"), root.join(".claude"));
+    for folder in [
+        &bin,
+        &claude.join("sessions"),
+        &claude.join("projects/work"),
+    ] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    // The processes of the machine that runs the test are not listed.
+    crate::test_executable::write(bin.join("ps"), "#!/bin/sh\n", 0o700).unwrap();
+    for (pid, status, entries) in sessions {
+        let id = format!("00000000-0000-4000-8000-0000000000{pid}");
+        fs::write(
+            claude.join(format!("sessions/{pid}.json")),
+            format!(r#"{{"pid":{pid},"sessionId":"{id}","status":"{status}"}}"#),
+        )
+        .unwrap();
+        fs::write(
+            claude.join(format!("projects/work/{id}.jsonl")),
+            entries.join("\n") + "\n",
+        )
+        .unwrap();
+    }
+
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .arg("-s")
+        .env("HOME", &root)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+    let output = HostShell::start(command)
+        .unwrap()
+        .run(COMMAND, TIMEOUT)
+        .unwrap();
+    let stopped: Vec<&str> = output
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with('L'))
+        .collect();
+    assert_eq!(stopped, ["L 11"]);
+    fs::remove_dir_all(root).unwrap();
+}

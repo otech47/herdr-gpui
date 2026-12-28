@@ -35,8 +35,9 @@ const MAX_DEPTH: usize = 64;
 /// An argument holding a newline spreads a process over several `ps` lines,
 /// so a line is a new process only when it opens with two numbers.
 /// Then `L <pid>` for each Claude process whose session's last exchange is
-/// a usage-limit error, found through the session file Claude keeps per
-/// process and the tail of that session's transcript.
+/// a usage-limit error with a reset still to come, found through the session
+/// file Claude keeps per process and the tail of that session's transcript.
+/// An error that names no reset is the service asking to slow down.
 /// The step runs in a long-lived shell, so it must not `exit`.
 pub const COMMAND: &str = r#"PATH="$PATH:/usr/sbin:/sbin"
 if [ -r /proc/self/environ ]; then
@@ -74,6 +75,7 @@ elif ps -E -o pid= -p $$ >/dev/null 2>&1; then
 else
     echo N
 fi
+herdr_now=$(date +%s)
 for herdr_file in "$HOME"/.claude/sessions/[0-9]*.json; do
     [ -r "$herdr_file" ] || continue
     herdr_session=$(sed -n '/"status":"busy"/q; s/.*"sessionId":"\([0-9a-fA-F-]\{8,64\}\)".*/\1/p' "$herdr_file")
@@ -82,7 +84,13 @@ for herdr_file in "$HOME"/.claude/sessions/[0-9]*.json; do
     herdr_pid=${herdr_pid%.json}
     for herdr_log in "$HOME"/.claude/projects/*/"$herdr_session".jsonl; do
         [ -r "$herdr_log" ] || continue
-        if tail -c 65536 "$herdr_log" | awk '/"type":"(user|assistant)"/ { last = $0 } END { exit index(last, "\"error\":\"rate_limit\"") == 0 }'; then
+        if tail -c 65536 "$herdr_log" | awk -v now="$herdr_now" '
+            /"type":"(user|assistant)"/ { last = $0 }
+            END {
+                if (index(last, "\"error\":\"rate_limit\"") == 0) exit 1
+                if (!match(last, /"resetsAt":[0-9]+/)) exit 1
+                exit substr(last, RSTART + 11, RLENGTH - 11) + 0 <= now + 0
+            }'; then
             echo "L $herdr_pid"
         fi
     done
@@ -108,8 +116,8 @@ pub struct Watched {
     pub under: Vec<String>,
     /// A shell or python process of the tab outlived its parent.
     pub disowned: bool,
-    /// The tab's Claude session stopped on a usage limit and has not been
-    /// prompted since.
+    /// The tab's Claude session stopped on a usage limit that has not reset,
+    /// and has not been prompted since.
     pub stopped: bool,
 }
 
@@ -135,8 +143,8 @@ impl Watchers {
             .any(|watched| watched.disowned || watched.under.iter().any(|name| runs(agent, name)))
     }
 
-    /// Whether the Claude session in tab `tab` of `owner` stopped on a usage
-    /// limit and has not been prompted since.
+    /// Whether the Claude session in tab `tab` of `owner` is stopped on a
+    /// usage limit.
     pub fn stopped(&self, owner: &PaneOwner, tab: &str) -> bool {
         self.of(owner, tab).any(|watched| watched.stopped)
     }

@@ -12,19 +12,20 @@ fn mark(kind: &str, status: AgentStatus, seen: Seen) -> Mark {
 }
 
 #[test]
-fn a_used_up_plan_marks_every_waiting_agent_but_a_claude_session_has_to_have_stopped() {
+fn a_claude_session_is_limited_by_its_own_stop_and_any_other_agent_by_its_plan() {
     let used_up = Seen {
         used_up: true,
         ..Seen::default()
     };
     let stopped = Seen {
         stopped: true,
-        ..used_up
+        ..Seen::default()
     };
     for status in [Idle, Done, Unknown] {
-        assert_eq!(mark("codex", status, used_up), Mark::Limited);
-        assert_eq!(mark("claude", status, used_up), Mark::Status(status));
         assert_eq!(mark("claude", status, stopped), Mark::Limited);
+        assert_eq!(mark("claude", status, used_up), Mark::Status(status));
+        assert_eq!(mark("codex", status, used_up), Mark::Limited);
+        assert_eq!(mark("codex", status, stopped), Mark::Status(status));
     }
 }
 
