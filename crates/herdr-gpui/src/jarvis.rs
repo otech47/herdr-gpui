@@ -1,10 +1,7 @@
 //! The user's requests to Jarvis, each with the tabs that carry its work.
 //!
-//! One worker thread shared by every window reads the list from the Jarvis
-//! server: every few seconds while the panel shows, and slowly while it is
-//! hidden, for the mark on its button. The UI thread only starts and stops it
-//! and takes its answers on later ticks, so a slow or unreachable server never
-//! blocks rendering. The conversations themselves are the panel's page.
+//! One worker thread reads the Jarvis server's list for all windows. The UI
+//! thread never waits on it.
 
 pub(crate) mod panel;
 #[cfg(test)]
