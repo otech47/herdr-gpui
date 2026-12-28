@@ -43,8 +43,7 @@ use std::{
     path::{Path, PathBuf},
 };
 pub use theme::Theme;
-pub(crate) use theme::ThemeName;
-pub(crate) use theme::mix;
+pub(crate) use theme::{JARVIS_MINT, ThemeName, mix};
 
 const DEFAULT_CONFIG: &str = include_str!("../config-gpui.example.toml");
 // Compare the first line so Windows checkouts and editors can use CRLF.

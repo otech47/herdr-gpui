@@ -7,7 +7,8 @@ use super::{Group, List};
 use crate::{
     HerdrWindow,
     browser::{EMBEDDED, TabId},
-    config::Theme,
+    config::{JARVIS_MINT, Theme, ThemeName},
+    contrast::{Contrast, ink_on_chrome},
     panel_resize::PanelDrag,
     sidebar::Indicators,
     window::Flash,
@@ -15,7 +16,7 @@ use crate::{
 use gpui::{prelude::*, *};
 use herdr_client::{ConnectTarget, protocol::AgentStatus};
 use serde::Serialize;
-use std::time::Instant;
+use std::{path::Path, time::Instant};
 use url::Url;
 
 /// A page that has not loaded after this long is asked for again.
@@ -49,9 +50,16 @@ struct Known {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct Colors {
+    name: String,
     dark: bool,
+    background: String,
+    /// The panel's own fill, which the page lies on.
     surface: String,
+    active: String,
     foreground: String,
+    muted: String,
+    /// Reads as text on the panel's fill, as the page writes links in it.
+    accent: String,
     blocked: String,
     done: String,
     working: String,
@@ -92,16 +100,35 @@ impl Panel {
     }
 }
 
+/// The theme `setting` shows. A theme file goes by its name alone, since the
+/// page has no use for where the user keeps it.
+fn theme_name(setting: &str, light: bool) -> String {
+    let name = ThemeName::side(setting, light);
+    Path::new(name)
+        .file_name()
+        .map_or_else(|| name.into(), |file| file.to_string_lossy().into_owned())
+}
+
 impl Colors {
-    fn new(theme: &Theme, indicators: Indicators) -> Self {
+    fn new(name: String, theme: &Theme, indicators: Indicators) -> Self {
         let hex = |color: u32| format!("#{:06x}", color & 0xff_ffff);
         let brightness = |color: u32| (color >> 16 & 255) + (color >> 8 & 255) + (color & 255);
         let surface = theme.sidebar_background();
         let state = |status: AgentStatus| hex(indicators.color(status));
+        let accent = ink_on_chrome(
+            theme.accent.unwrap_or(JARVIS_MINT),
+            [surface, theme.surface, theme.active],
+            Contrast::High.mark_ratio(),
+        );
         Self {
+            name,
             dark: brightness(surface) < brightness(theme.foreground),
+            background: hex(theme.background),
             surface: hex(surface),
+            active: hex(theme.active),
             foreground: hex(theme.foreground),
+            muted: hex(theme.muted),
+            accent: hex(accent),
             blocked: state(AgentStatus::Blocked),
             done: state(AgentStatus::Done),
             working: state(AgentStatus::Working),
@@ -244,8 +271,9 @@ impl HerdrWindow {
                 ),
             })
         });
+        let name = theme_name(&self.config.theme, crate::app::light_appearance(cx));
         Known {
-            theme: Colors::new(&self.theme, self.state_indicators(cx)),
+            theme: Colors::new(name, &self.theme, self.state_indicators(cx)),
             hosts,
             tab,
         }
@@ -502,3 +530,7 @@ impl HerdrWindow {
         )
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;
