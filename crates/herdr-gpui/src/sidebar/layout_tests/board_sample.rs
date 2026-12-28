@@ -10,7 +10,7 @@ use crate::{
     sidebar::agents::status_text,
     usage::Host,
 };
-use herdr_board::{Action, Mark, Part, Sample};
+use herdr_board::{Action, Line, Mark, Part, Sample};
 
 /// The gaps between two texts of a line.
 const GAPS: [&str; 2] = [" ", " · "];
@@ -38,6 +38,66 @@ fn seed_marks(view: &mut HerdrWindow) {
     );
 }
 
+/// Draws a frame whose rows [`assert_row_shows`] can read.
+pub(super) fn draw(cx: &mut gpui::VisualTestContext) {
+    cx.update(|window, cx| {
+        cx.set_global(PaintLog::default());
+        full_draw(window, cx).clear(cx);
+    });
+}
+
+/// Asserts that row `key` shows every part of `lines`, and no other text but
+/// the number cmd-1 to cmd-9 count it by.
+pub(super) fn assert_row_shows(
+    cx: &mut gpui::VisualTestContext,
+    key: &str,
+    number: Option<usize>,
+    lines: &[Line],
+) {
+    let Some(row) = cx.debug_bounds(format!("row-{key}").leak()) else {
+        panic!("{key} is not drawn");
+    };
+    let mut texts = Vec::new();
+    for part in lines.iter().flatten() {
+        let probe = match part {
+            Part::Dot { mark } => format!("dot-{key}-{mark:?}"),
+            Part::Icon { agent } => {
+                let icon = AgentIcon::from_identity(agent.as_deref());
+                format!("agent-icon-{key}-{icon:?}")
+            }
+            Part::Text { text, .. } | Part::Tag { text, .. } => {
+                texts.push(text.as_str());
+                continue;
+            }
+            Part::Button(button) => {
+                let name = match button.action {
+                    Action::CloseAccept => "close-accept",
+                    Action::CloseDismiss => "close-keep",
+                    Action::TitleAccept => "title-accept",
+                    Action::TitleDismiss => "title-reject",
+                };
+                format!("{name}-{key}")
+            }
+        };
+        let drawn = cx.debug_bounds(probe.clone().leak());
+        assert!(
+            drawn.is_some_and(|drawn| row.contains(&drawn.center())),
+            "{key} does not show {part:?} as {probe}"
+        );
+    }
+    let number = number.map(|number| number.to_string());
+    let painted: Vec<SharedString> = cx.update(|_, cx| {
+        let log = cx.global::<PaintLog>().0.iter();
+        log.filter(|(_, bounds)| row.contains(&bounds.center()))
+            .map(|(text, _)| text.clone())
+            .filter(|text| {
+                number.as_deref() != Some(text.as_ref()) && !GAPS.contains(&text.as_ref())
+            })
+            .collect()
+    });
+    assert_eq!(painted, texts, "the texts of {key}");
+}
+
 #[gpui::test]
 fn every_sample_row_shows_its_parts_and_no_other_text(cx: &mut gpui::TestAppContext) {
     let Sample { snapshot, board } = herdr_board::sample();
@@ -55,52 +115,10 @@ fn every_sample_row_shows_its_parts_and_no_other_text(cx: &mut gpui::TestAppCont
             snapshot.focused_workspace_id = Some(space.id.clone());
             view.live.snapshot = Some(Arc::new(snapshot));
         });
-        cx.update(|window, cx| {
-            cx.set_global(PaintLog::default());
-            full_draw(window, cx).clear(cx);
-        });
+        draw(cx);
         for (index, tab) in space.tabs.iter().enumerate() {
             let key = format!("tab-{}", tab.id);
-            let row = cx.debug_bounds(format!("row-{key}").leak()).unwrap();
-            let mut texts = Vec::new();
-            for part in tab.lines.iter().flatten() {
-                let probe = match part {
-                    Part::Dot { mark } => format!("dot-{key}-{mark:?}"),
-                    Part::Icon { agent } => {
-                        let icon = AgentIcon::from_identity(agent.as_deref());
-                        format!("agent-icon-{key}-{icon:?}")
-                    }
-                    Part::Text { text, .. } | Part::Tag { text, .. } => {
-                        texts.push(text.as_str());
-                        continue;
-                    }
-                    Part::Button(button) => {
-                        let name = match button.action {
-                            Action::CloseAccept => "close-accept",
-                            Action::CloseDismiss => "close-keep",
-                            Action::TitleAccept => "title-accept",
-                            Action::TitleDismiss => "title-reject",
-                        };
-                        format!("{name}-{key}")
-                    }
-                };
-                let drawn = cx.debug_bounds(probe.clone().leak());
-                assert!(
-                    drawn.is_some_and(|drawn| row.contains(&drawn.center())),
-                    "{} does not show {part:?} as {probe}",
-                    tab.id
-                );
-            }
-            // Cmd-1 to cmd-9 count the row by its number in this window.
-            let number = (index + 1).to_string();
-            let painted: Vec<SharedString> = cx.update(|_, cx| {
-                let log = cx.global::<PaintLog>().0.iter();
-                log.filter(|(_, bounds)| row.contains(&bounds.center()))
-                    .map(|(text, _)| text.clone())
-                    .filter(|text| *text != number && !GAPS.contains(&text.as_ref()))
-                    .collect()
-            });
-            assert_eq!(painted, texts, "the texts of {}", tab.id);
+            assert_row_shows(cx, &key, Some(index + 1), &tab.lines);
         }
     }
 }

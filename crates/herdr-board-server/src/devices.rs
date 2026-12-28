@@ -23,16 +23,16 @@ const KEPT_VERSION: u32 = 1;
 
 /// One daemon to follow.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Endpoint {
-    pub(crate) id: String,
-    pub(crate) label: String,
-    pub(crate) enabled: bool,
-    pub(crate) route: Route,
+pub struct Endpoint {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub route: Route,
 }
 
 /// How this machine reaches a daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Route {
+pub enum Route {
     Local,
     Ssh {
         target: String,

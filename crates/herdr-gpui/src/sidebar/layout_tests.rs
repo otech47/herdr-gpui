@@ -25,6 +25,8 @@ mod agent_rows;
 #[cfg(test)]
 mod board_sample;
 #[cfg(test)]
+mod board_server;
+#[cfg(test)]
 mod close_ready;
 #[cfg(test)]
 mod configured_rows;

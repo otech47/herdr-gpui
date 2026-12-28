@@ -3475,6 +3475,7 @@ dependencies = [
  "gpui-pre-platform",
  "gpui-wry",
  "herdr-board",
+ "herdr-board-server",
  "herdr-client",
  "image",
  "lb-wry",

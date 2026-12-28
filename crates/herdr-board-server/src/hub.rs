@@ -19,12 +19,12 @@ use std::{
 
 /// What a device's connection last reported.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Link {
-    pub(crate) connected: bool,
-    pub(crate) connecting: bool,
-    pub(crate) detail: Option<String>,
-    pub(crate) snapshot: Option<Arc<ClientShellSnapshot>>,
-    pub(crate) watchers: Watchers,
+pub struct Link {
+    pub connected: bool,
+    pub connecting: bool,
+    pub detail: Option<String>,
+    pub snapshot: Option<Arc<ClientShellSnapshot>>,
+    pub watchers: Watchers,
 }
 
 /// An agent whose mark its host's processes can change, from one state change
@@ -37,7 +37,7 @@ pub(crate) struct Waiting {
 
 /// What an agent's plan has left on one device, as a client read it.
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Plan {
+pub struct Plan {
     /// The [`Endpoint::id`] of the device the agent is signed in on.
     device_id: String,
     agent: String,
@@ -47,20 +47,20 @@ pub(crate) struct Plan {
 
 /// A board ready to send.
 #[derive(Clone, Debug)]
-pub(crate) struct Published {
+pub struct Published {
     pub(crate) revision: u64,
-    pub(crate) json: Arc<str>,
+    pub json: Arc<str>,
 }
 
 /// One device from when the hub began to follow it until it stops. A device
 /// that is dropped and followed again is another one.
 #[derive(Clone, Debug)]
-pub(crate) struct Followed {
+pub struct Followed {
     pub(crate) endpoint: Endpoint,
     serial: u64,
 }
 
-pub(crate) struct Hub {
+pub struct Hub {
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -103,7 +103,7 @@ impl Device {
 }
 
 impl Hub {
-    pub(crate) fn new() -> Result<Self> {
+    pub fn new() -> Result<Self> {
         // A client that outlives a restart must never see the revision fall,
         // so each run starts above anything an earlier run can have reached.
         let start = SystemTime::now()
@@ -132,14 +132,14 @@ impl Hub {
         })
     }
 
-    pub(crate) fn current(&self) -> Published {
+    pub fn current(&self) -> Published {
         self.lock().published.clone()
     }
 
     /// Follow `endpoints` and nothing else, in that order. An endpoint that
     /// is unchanged keeps what its connection reported. Returns the devices
     /// that still need a connection.
-    pub(crate) fn set_devices(&self, endpoints: Vec<Endpoint>) -> Result<Vec<Followed>> {
+    pub fn set_devices(&self, endpoints: Vec<Endpoint>) -> Result<Vec<Followed>> {
         let mut state = self.lock();
         let mut added = Vec::new();
         let mut devices = Vec::with_capacity(endpoints.len());
@@ -185,7 +185,7 @@ impl Hub {
 
     /// Record what a device's connection reported and publish the board if
     /// that changed it. A device no longer followed is ignored.
-    pub(crate) fn update(&self, device: &Followed, change: impl FnOnce(&mut Link)) -> Result<()> {
+    pub fn update(&self, device: &Followed, change: impl FnOnce(&mut Link)) -> Result<()> {
         let mut state = self.lock();
         let Some(known) = state
             .devices
@@ -199,7 +199,7 @@ impl Hub {
     }
 
     /// Know `plans` and no others, and publish the board if that changed it.
-    pub(crate) fn set_plans(&self, plans: Vec<Plan>) -> Result<()> {
+    pub fn set_plans(&self, plans: Vec<Plan>) -> Result<()> {
         let mut state = self.lock();
         state.plans = plans;
         self.republish(&mut state)

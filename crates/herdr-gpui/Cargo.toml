@@ -53,7 +53,8 @@ uuid.workspace                 = true
 zeroize.workspace              = true
 
 [dev-dependencies]
-gpui = { features = ["test-support"], workspace = true }
+gpui                         = { features = ["test-support"], workspace = true }
+herdr-board-server.workspace = true
 
 [features]
 qa-menu = []
