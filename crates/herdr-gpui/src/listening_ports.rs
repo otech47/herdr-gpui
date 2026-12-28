@@ -123,11 +123,7 @@ pub(crate) fn open(host: &Host, kind: MonitorKind) -> Result<MonitorShell> {
 #[cfg(unix)]
 fn local_shell() -> Result<Shell> {
     let mut command = std::process::Command::new("/bin/sh");
-    command
-        .arg("-s")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
+    command.arg("-s");
     Shell::start(command)
 }
 

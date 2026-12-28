@@ -1,28 +1,15 @@
 //! The remote side of a probe: one `/bin/sh` per host over SSH, holding
 //! secrets as shell variables and running requests with `curl` there.
-use super::{Held, LIMIT, Method, Output, Part, Request, Response, STEP_TIMEOUT, Secret, quote};
+use super::{Held, Method, Output, Part, Request, Response, STEP_TIMEOUT, Secret, quote};
 use crate::{Error, Result};
+use herdr_client::{Error as ClientError, HostShell};
 #[cfg(unix)]
-use std::{
-    io::Read,
-    process::{Command, Stdio},
-    thread,
-};
-use std::{
-    io::Write,
-    process::{Child, ChildStdin},
-    sync::mpsc,
-    time::{Duration, Instant},
-};
-
-#[cfg(unix)]
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+use std::process::Command;
+use std::time::Duration;
 
 /// Helpers defined once per remote session. `herdr_field` prints the string
 /// or number at a JSON path from stdin, preferring a real parser and falling
-/// back to matching the last key when the host has neither. Remote sessions
-/// need an `ssh` child, which only Unix clients start.
-#[cfg(unix)]
+/// back to matching the last key when the host has neither.
 const PRELUDE: &str = r#"PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export PATH
 herdr_field() {
@@ -88,109 +75,37 @@ herdr_desktop() {
 }
 "#;
 
-/// A `/bin/sh` on a remote host, fed one step at a time over SSH stdin. Each
-/// step ends with a marker carrying its exit status, so steps can be read
-/// back without closing the session.
+/// A [`HostShell`] with the helpers above, and the variables that hold what
+/// must stay on its host.
 pub(crate) struct Shell {
-    child: Child,
-    stdin: ChildStdin,
-    output: mpsc::Receiver<std::io::Result<Vec<u8>>>,
-    buffer: Vec<u8>,
+    host: HostShell,
     variables: usize,
-    marker: String,
     macos: Option<bool>,
-    broken: bool,
-}
-
-impl Drop for Shell {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 impl Shell {
-    #[cfg(unix)]
     pub fn connect(target: &str) -> Result<Self> {
-        let mut command = herdr_client::script_command(target, "exec /bin/sh -s")?;
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        Self::start(command)
-    }
-
-    #[cfg(windows)]
-    pub fn connect(_target: &str) -> Result<Self> {
-        Err(Error::UsageUnsupported)
+        Self::prepare(HostShell::connect(target).map_err(failed)?)
     }
 
     /// Any `sh` reading steps from stdin; SSH in production, a local shell
     /// in tests.
     #[cfg(unix)]
-    pub fn start(mut command: Command) -> Result<Self> {
-        let process = |source| Error::UsageProcess {
-            operation: "start the remote usage shell",
-            source,
-        };
-        let mut child = command.spawn().map_err(process)?;
-        let (Some(stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(process(std::io::Error::other("no pipes")));
-        };
-        let (sender, output) = mpsc::sync_channel(64);
-        let reader = thread::Builder::new()
-            .name("herdr-usage-shell".into())
-            .spawn(move || {
-                let mut chunk = [0; 8192];
-                loop {
-                    match stdout.read(&mut chunk) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            if sender.send(Ok(chunk[..n].to_vec())).is_err() {
-                                break;
-                            }
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                        Err(error) => {
-                            let _ = sender.send(Err(error));
-                            break;
-                        }
-                    }
-                }
-            });
-        if let Err(source) = reader {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(process(source));
-        }
-        let mut shell = Self {
-            child,
-            stdin,
-            output,
-            buffer: Vec::new(),
-            variables: 0,
-            marker: format!("@@herdr-{}", uuid::Uuid::new_v4().simple()),
-            macos: None,
-            broken: false,
-        };
-        shell.write(PRELUDE)?;
-        let ready = shell.run("true", CONNECT_TIMEOUT)?;
-        if !ready.success {
-            return Err(Error::UsageUnreachable);
-        }
-        Ok(shell)
+    pub fn start(command: Command) -> Result<Self> {
+        Self::prepare(HostShell::start(command).map_err(failed)?)
     }
 
-    fn write(&mut self, text: &str) -> Result<()> {
-        self.stdin
-            .write_all(text.as_bytes())
-            .and_then(|()| self.stdin.flush())
-            .map_err(|_| {
-                self.broken = true;
-                Error::UsageUnreachable
-            })
+    fn prepare(host: HostShell) -> Result<Self> {
+        let mut shell = Self {
+            host,
+            variables: 0,
+            macos: None,
+        };
+        if shell.run(PRELUDE, STEP_TIMEOUT)?.success {
+            Ok(shell)
+        } else {
+            Err(Error::UsageUnreachable)
+        }
     }
 
     pub(super) fn macos(&mut self) -> bool {
@@ -203,51 +118,8 @@ impl Shell {
         self.macos.unwrap_or(false)
     }
 
-    /// Runs `step` and returns what it printed. A step that overruns breaks
-    /// the session, since its output could still arrive later.
     pub fn run(&mut self, step: &str, timeout: Duration) -> Result<Output> {
-        if self.broken {
-            return Err(Error::UsageUnreachable);
-        }
-        let marker = self.marker.clone();
-        self.write(&format!(
-            "{{ {step}\n}} </dev/null; printf '\\n{marker} %s\\n' \"$?\"\n"
-        ))?;
-        let deadline = Instant::now() + timeout;
-        let end = format!("\n{marker} ");
-        loop {
-            if let Some(start) = find(&self.buffer, end.as_bytes()) {
-                let tail = start + end.len();
-                if let Some(newline) = self.buffer[tail..].iter().position(|b| *b == b'\n') {
-                    let status = String::from_utf8_lossy(&self.buffer[tail..tail + newline])
-                        .trim()
-                        .parse::<i32>()
-                        .unwrap_or(1);
-                    let stdout = String::from_utf8_lossy(&self.buffer[..start]).into_owned();
-                    self.buffer.drain(..tail + newline + 1);
-                    return Ok(Output {
-                        success: status == 0,
-                        stdout,
-                    });
-                }
-            }
-            if self.buffer.len() > LIMIT {
-                self.broken = true;
-                return Err(Error::UsageSize);
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            match self.output.recv_timeout(left) {
-                Ok(Ok(chunk)) => self.buffer.extend_from_slice(&chunk),
-                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    self.broken = true;
-                    return Err(Error::UsageUnreachable);
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    self.broken = true;
-                    return Err(Error::UsageTimeout);
-                }
-            }
-        }
+        self.host.run(step, timeout).map_err(failed)
     }
 
     /// Assigns what `producer` prints to a new variable and hands back a
@@ -334,10 +206,19 @@ impl Shell {
     }
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+/// The shell's failure in the words of the usage panel.
+fn failed(error: ClientError) -> Error {
+    match error {
+        ClientError::ScriptSpawn(source) => Error::UsageProcess {
+            operation: "start the remote usage shell",
+            source,
+        },
+        ClientError::ScriptOutputLimit => Error::UsageSize,
+        ClientError::ShellTimeout => Error::UsageTimeout,
+        ClientError::ShellClosed => Error::UsageUnreachable,
+        ClientError::ScriptUnsupported => Error::UsageUnsupported,
+        error => error.into(),
+    }
 }
 
 /// Text for a double-quoted curl config value, inside an unquoted

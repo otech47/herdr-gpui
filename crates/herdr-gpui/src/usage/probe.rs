@@ -20,6 +20,7 @@ use zeroize::Zeroizing;
 
 mod shell;
 
+pub(crate) use herdr_client::StepOutput as Output;
 pub(crate) use shell::Shell;
 
 /// Responses and files larger than this are refused rather than truncated.
@@ -244,12 +245,6 @@ impl Response {
     pub fn json<T: serde::de::DeserializeOwned>(self) -> Result<T> {
         super::service::json(&self.ok()?)
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Output {
-    pub success: bool,
-    pub stdout: String,
 }
 
 /// Where the probe runs: this machine, or a shell on a remote host.

@@ -240,6 +240,10 @@ pub enum Error {
     ScriptTimeout,
     #[error("host script worker panicked")]
     ScriptWorker,
+    #[error("the host's shell closed; check host trust, authentication, and the network")]
+    ShellClosed,
+    #[error("the host's shell did not finish in time")]
+    ShellTimeout,
     /// `stderr` is a bounded, control-free tail kept for diagnostics.
     #[error("host script failed ({status}): {stderr}")]
     ScriptExit {
@@ -342,9 +346,10 @@ impl Error {
             }
             Self::Cancelled | Self::SshCancelled => io::ErrorKind::Interrupted,
             Self::EventReceiverDropped | Self::Disconnected => io::ErrorKind::BrokenPipe,
-            Self::SocketClosed | Self::SshClosed | Self::ClosedBeforeWelcome => {
-                io::ErrorKind::UnexpectedEof
-            }
+            Self::SocketClosed
+            | Self::SshClosed
+            | Self::ShellClosed
+            | Self::ClosedBeforeWelcome => io::ErrorKind::UnexpectedEof,
             Self::SshRefused(failure) => match failure {
                 crate::SshFailure::HostKey | crate::SshFailure::Auth => {
                     io::ErrorKind::PermissionDenied
@@ -358,6 +363,7 @@ impl Error {
             | Self::ForwardControl(error) => error.kind(),
             Self::HealthTimeout
             | Self::SshTimeout
+            | Self::ShellTimeout
             | Self::SessionDeleteTimeout
             | Self::ForwardTimeout => io::ErrorKind::TimedOut,
             Self::Full | Self::ClipboardImageBusy => io::ErrorKind::WouldBlock,

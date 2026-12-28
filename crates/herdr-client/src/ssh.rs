@@ -522,6 +522,21 @@ pub fn script_command(target: &str, script: &str) -> Result<Command> {
     Ok(command(target, &format!("/bin/sh -c {}", quote(script))))
 }
 
+/// A `/bin/sh` on `target` that reads what to run from its stdin, reached by
+/// the `ssh` of `gateway` when there is one.
+#[cfg(unix)]
+pub(crate) fn shell_command(gateway: Option<&str>, target: &str) -> Result<Command> {
+    const SHELL: &str = "exec /bin/sh -s";
+    validate_target(target)?;
+    match gateway {
+        Some(gateway) => {
+            validate_target(gateway)?;
+            Ok(command_through(gateway, target, SHELL))
+        }
+        None => Ok(command(target, SHELL)),
+    }
+}
+
 #[cfg(unix)]
 pub(crate) fn connect(
     gateway: Option<&str>,
