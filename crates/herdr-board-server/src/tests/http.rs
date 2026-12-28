@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-fn get(target: &str) -> String {
+pub(super) fn get(target: &str) -> String {
     format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1:7480\r\n\r\n")
 }
 
@@ -75,7 +75,7 @@ fn local_names_are_accepted_with_or_without_a_port() {
     assert_eq!(parse("GET /events HTTP/1.0\r\n\r\n"), Request::Events);
 }
 
-fn served(hub: &Arc<Hub>) -> SocketAddr {
+pub(super) fn served(hub: &Arc<Hub>) -> SocketAddr {
     let listener = listen(0).unwrap();
     let address = listener.local_addr().unwrap();
     assert!(address.ip().is_loopback());

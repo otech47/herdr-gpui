@@ -14,6 +14,7 @@ mod devices;
 mod http;
 mod hub;
 mod monitoring;
+mod usage;
 
 fn endpoint(id: &str) -> Endpoint {
     Endpoint {
@@ -91,4 +92,10 @@ fn report(hub: &Hub, device: &Followed, snapshot: Arc<ClientShellSnapshot>) {
 
 fn board(json: &str) -> herdr_board::Board {
     serde_json::from_str(json).unwrap()
+}
+
+/// The state of each tab in the first space of a device.
+fn states(hub: &Hub, device: usize) -> Vec<String> {
+    let tabs = &board(&hub.current().json).devices[device].spaces[0].tabs;
+    tabs.iter().map(|tab| tab.state.clone()).collect()
 }

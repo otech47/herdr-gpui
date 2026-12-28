@@ -368,14 +368,14 @@ fn tab_pane(snapshot: &ClientShellSnapshot, tab: &str) -> Option<String> {
 fn usage_row(input: &UsageInput<'_>) -> UsageRow {
     UsageRow {
         device_id: input.device_id.to_owned(),
-        agent: input.agent.to_owned(),
-        name: input.name.to_owned(),
+        agent: safe_text(input.agent, TEXT_LIMIT),
+        name: safe_text(input.name, TEXT_LIMIT),
         limited: input.limited,
         gauges: usage::shown(input.windows)
             .into_iter()
             .map(|window| Gauge {
-                label: window.kind.short().to_owned(),
-                title: window.kind.title().to_owned(),
+                label: safe_text(window.kind.short(), TEXT_LIMIT),
+                title: safe_text(window.kind.title(), TEXT_LIMIT),
                 percent: window.percent(),
                 severity: usage::Severity::from(window.used).token().to_owned(),
                 resets_at: window

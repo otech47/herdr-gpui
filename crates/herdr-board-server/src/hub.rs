@@ -1,12 +1,16 @@
 //! The board as last published, and what each device last said.
 
 use crate::{Result, devices::Endpoint};
-use herdr_board::{AttentionLedger, Board, DeviceInput, Mark, Seen, Source, tab_agent};
+use herdr_board::{
+    AttentionLedger, Board, DeviceInput, Mark, Seen, Source, UsageInput, tab_agent,
+    usage::{Window, used_up},
+};
 use herdr_client::{
     PaneOwner,
     monitoring::Watchers,
     protocol::{AgentStatus, ClientShellAgent, ClientShellSnapshot},
 };
+use serde::Deserialize;
 use std::{
     mem,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -31,6 +35,16 @@ pub(crate) struct Waiting {
     pub(crate) state_change_seq: u64,
 }
 
+/// What an agent's plan has left on one device, as a client read it.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Plan {
+    /// The [`Endpoint::id`] of the device the agent is signed in on.
+    device_id: String,
+    agent: String,
+    name: String,
+    windows: Vec<Window>,
+}
+
 /// A board ready to send.
 #[derive(Clone, Debug)]
 pub(crate) struct Published {
@@ -53,6 +67,7 @@ pub(crate) struct Hub {
 
 struct State {
     devices: Vec<Device>,
+    plans: Vec<Plan>,
     followed: u64,
     ledger: AttentionLedger,
     /// The published board with its revision zeroed, to tell a change from a repeat.
@@ -70,11 +85,18 @@ struct Device {
 }
 
 impl Device {
-    fn mark(&self, agent: Option<&ClientShellAgent>, status: AgentStatus) -> Mark {
+    fn mark(
+        &self,
+        agent: Option<&ClientShellAgent>,
+        status: AgentStatus,
+        usage: &[UsageInput<'_>],
+    ) -> Mark {
         let watchers = &self.link.watchers;
         Mark::of(agent, status, |agent, kind| Seen {
             stopped: watchers.stopped(&self.panes, &agent.tab_id),
-            used_up: false,
+            used_up: usage.iter().any(|plan| {
+                plan.limited && plan.device_id == self.endpoint.id && plan.agent == kind
+            }),
             watching: watchers.watching(&self.panes, &agent.tab_id, kind),
         })
     }
@@ -93,6 +115,7 @@ impl Hub {
     pub(crate) fn starting_at(revision: u64) -> Result<Self> {
         let mut state = State {
             devices: Vec::new(),
+            plans: Vec::new(),
             followed: 0,
             ledger: AttentionLedger::default(),
             board: Board::default(),
@@ -172,6 +195,13 @@ impl Hub {
             return Ok(());
         };
         change(&mut known.link);
+        self.republish(&mut state)
+    }
+
+    /// Know `plans` and no others, and publish the board if that changed it.
+    pub(crate) fn set_plans(&self, plans: Vec<Plan>) -> Result<()> {
+        let mut state = self.lock();
+        state.plans = plans;
         self.republish(&mut state)
     }
 
@@ -258,13 +288,28 @@ impl State {
             })
             .collect();
         let sources: Vec<Source<'_>> = inputs.iter().map(|input| input.source).collect();
+        let now = SystemTime::now();
+        let usage: Vec<UsageInput<'_>> = self
+            .plans
+            .iter()
+            .filter(|plan| sources.iter().any(|source| source.id == plan.device_id))
+            .map(|plan| UsageInput {
+                device_id: &plan.device_id,
+                agent: &plan.agent,
+                name: &plan.name,
+                windows: &plan.windows,
+                limited: used_up(&plan.windows, now),
+            })
+            .collect();
         let mark = |device: usize, agent: Option<&ClientShellAgent>, status| {
             self.devices
                 .get(device)
-                .map_or(Mark::Status(status), |device| device.mark(agent, status))
+                .map_or(Mark::Status(status), |device| {
+                    device.mark(agent, status, &usage)
+                })
         };
         herdr_board::settle(&sources, &mut self.ledger, mark, |_, _| false);
-        herdr_board::build(&inputs, &self.ledger, mark, &[])
+        herdr_board::build(&inputs, &self.ledger, mark, &usage)
     }
 
     fn publish(&mut self) -> Result<()> {

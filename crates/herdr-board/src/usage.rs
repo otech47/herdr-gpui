@@ -1,6 +1,7 @@
 //! Plan usage in the terms a gauge shows: which limit window, how much of it
 //! is used, how alarming that is and when it resets.
 
+use serde::Deserialize;
 use std::time::{Duration, SystemTime};
 
 /// Which limit a window measures. A named window is one the service names
@@ -55,7 +56,33 @@ pub const MONTH: Duration = Duration::from_secs(30 * 86_400);
 pub const SESSION: Duration = Duration::from_secs(5 * 3600);
 pub const WEEK: Duration = Duration::from_secs(7 * 86_400);
 
-#[derive(Clone, Debug, PartialEq)]
+/// A [`Window`] as JSON carries it.
+#[derive(Deserialize)]
+struct Limit {
+    kind: String,
+    label: String,
+    used: f64,
+    /// Unix seconds.
+    resets_at: Option<f64>,
+}
+
+impl From<Limit> for Window {
+    fn from(limit: Limit) -> Self {
+        let (kind, length) = match limit.kind.as_str() {
+            "session" => (Kind::Session, None),
+            "week" => (Kind::Weekly, None),
+            _ => (Kind::Named(limit.label), Some(WEEK)),
+        };
+        let resets_at = limit
+            .resets_at
+            .and_then(|at| Duration::try_from_secs_f64(at).ok())
+            .and_then(|at| SystemTime::UNIX_EPOCH.checked_add(at));
+        Self::new(kind, limit.used, resets_at, length)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(from = "Limit")]
 pub struct Window {
     pub kind: Kind,
     /// Percent of the window used, clamped to 0..=100.

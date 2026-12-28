@@ -30,11 +30,6 @@ fn watched(socket: &str, tab: &str, agent: &str, stopped: bool) -> (Tab, Watched
     (tab, watched)
 }
 
-fn states(json: &str) -> Vec<String> {
-    let tabs = &board(json).devices[0].spaces[0].tabs;
-    tabs.iter().map(|tab| tab.state.clone()).collect()
-}
-
 #[test]
 fn a_waiting_tab_shows_what_the_processes_of_its_own_daemon_say() {
     let hub = Hub::starting_at(6).unwrap();
@@ -71,7 +66,7 @@ fn a_waiting_tab_shows_what_the_processes_of_its_own_daemon_say() {
             link.watchers = Watchers::from_iter(listed);
         })
         .unwrap();
-        assert_eq!(states(&hub.current().json), expected, "{socket}");
+        assert_eq!(states(&hub, 0), expected, "{socket}");
     }
 }
 
@@ -157,10 +152,13 @@ fn the_board_follows_the_listings_until_its_device_is_dropped() {
     };
     let shows = |state: &str| {
         let deadline = Instant::now() + SOON;
-        let mut latest = hub.current();
-        while states(&latest.json) != [state] {
+        loop {
+            let revision = hub.current().revision;
+            if states(&hub, 0) == [state] {
+                return;
+            }
             let left = deadline.saturating_duration_since(Instant::now());
-            latest = hub.newer_than(latest.revision, left).unwrap();
+            hub.newer_than(revision, left).unwrap();
         }
     };
     let next = || connection.recv_timeout(SOON).unwrap();

@@ -31,6 +31,8 @@ It attaches to a daemon the way the app does, as a client whose surface is inact
 
 A daemon does not know that an agent left a shell running, or that a Claude session stopped on a usage limit. The server reads both from the processes of the device's machine, which it lists through a shell there, over SSH for a remote device. It lists them when an agent begins to wait, 5 seconds later, and then after pauses that double up to a minute. It lists nothing while every agent is busy. A shell that ends without waking its agent, or a limit that resets, can therefore keep its mark for up to a minute.
 
+The server cannot read how much of an agent's plan is left, because that takes the agent's own sign-in. A client that can read it sends it with `PUT /usage`. Until one does, no agent other than Claude is `limited` on the board.
+
 It listens on `127.0.0.1` only and authenticates nobody. A request whose `Host` header names anything but `127.0.0.1` or `localhost` gets `403`. Put a proxy that authenticates callers in front of it to reach it from another machine, and have the proxy send a loopback `Host`.
 
 | Request | Answer |
@@ -38,6 +40,7 @@ It listens on `127.0.0.1` only and authenticates nobody. A request whose `Host` 
 | `GET /board` | `200` with the current board. |
 | `GET /board?after=N&wait=S` | `200` with the board once its revision is greater than `N`. `204` with no body when `S` seconds pass first. `S` defaults to 25 and is capped at 60. |
 | `GET /events` | A `text/event-stream`. It sends the current board at once and every later board as it is published. |
+| `PUT /usage` | Takes plan usage, described under "Sending plan usage". `204` once the board has it, `400` when the body is not plan usage, `413` when it is longer than 64 KiB. |
 
 Each event on the stream has the name `board`, the revision as its id, and the board's JSON on one `data` line. A comment line arrives every 15 seconds while nothing changes.
 
@@ -123,7 +126,7 @@ Every answer closes its connection. Long polls and streams are limited to 64 at 
 | `devices` | Every device, in a fixed order. The server's own machine is first. |
 | `attention` | A reference to every tab row on every device, the row that most wants attention first. Draw this order for a list sorted by attention. |
 | `waiting` | The rows whose agent is blocked on an answer, the latest to start waiting first. Each has the full row and a `place` tag. |
-| `usage` | Plan usage per agent. The server sends an empty list, because the readings come from the desktop app's signed-in accounts. |
+| `usage` | Plan usage per agent and device, as the last `PUT /usage` gave it. Empty until then. |
 
 ### Device
 
@@ -167,7 +170,7 @@ Every answer closes its connection. Long polls and streams are limited to 64 at 
 | `focused` | The tab in front within its space. |
 | `lines` | The row as the desktop sidebar draws it, described under "The lines of a row". |
 
-`title`, `label`, `detail`, `state_text`, `place` and the texts in `lines` are terminal text. Control characters are removed and each is cut to 200 characters. Treat them as plain text, never as markup.
+`title`, `label`, `detail`, `state_text`, `place`, `name` and the texts in `lines` are terminal text. Control characters are removed and each is cut to 200 characters. Treat them as plain text, never as markup.
 
 ### The lines of a row
 
@@ -213,8 +216,39 @@ The board a user looks at can be older than the tab. Before you carry out a butt
 | `device_id` | The device the reading was taken on. |
 | `agent` | The agent kind the limits belong to, as in a tab row's `agent.id`. |
 | `name` | The name to show. |
-| `limited` | `true` when a window has nothing left. |
+| `limited` | `true` while a window has nothing left and has not reset. |
 | `gauges` | One per window to show. `label` is short (`5h`, `wk`), `title` is long, `percent` is the share used from 0 to 100, `severity` is `normal`, `warning` or `critical`, and `resets_at` is in Unix seconds or `null`. |
+
+### Sending plan usage
+
+`PUT /usage` takes what a client has read of the agents' plans:
+
+```json
+{
+  "usage": [
+    {
+      "device_id": "ssh:box",
+      "agent": "codex",
+      "name": "Codex",
+      "windows": [
+        { "kind": "session", "label": "Session", "used": 100, "resets_at": 1794310000 },
+        { "kind": "week", "label": "Week", "used": 61.5, "resets_at": null }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `device_id` | The device the agent is signed in on, by its `id` on the board. A row for any other device is skipped. |
+| `agent` | The agent kind, as in a tab row's `agent.id`. |
+| `name` | The name to show. |
+| `windows` | The plan's limits. `kind` is `session`, `week`, or any other word for a limit that the service names itself, in `label`. `used` is the percent used. `resets_at` is in Unix seconds or `null`. |
+
+Each request replaces the one before. The server keeps nothing for its next start, so send it again at least once a minute.
+
+An agent that waits is `limited` while one of its windows has nothing left and has not reset. A Claude session is not, because another model can carry it past one model's limit. It is `limited` once the session itself has stopped.
 
 ## Following the board
 

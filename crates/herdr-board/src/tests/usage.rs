@@ -31,6 +31,24 @@ fn pace_compares_use_with_an_even_spend() {
 }
 
 #[test]
+fn a_window_is_read_from_the_json_that_carries_it() {
+    let windows: Vec<Window> = serde_json::from_value(serde_json::json!([
+        {"kind": "session", "label": "Session", "used": 12.5, "resets_at": 1_000.0},
+        {"kind": "week", "label": "Week", "used": 140, "resets_at": null},
+        {"kind": "model", "label": "Fable week", "used": 3, "resets_at": 1e300, "severity": "normal"},
+    ]))
+    .unwrap();
+    assert_eq!(
+        windows,
+        [
+            Window::new(Kind::Session, 12.5, Some(at(1_000)), None),
+            Window::new(Kind::Weekly, 100., None, None),
+            Window::new(Kind::Named("Fable week".into()), 3., None, Some(WEEK)),
+        ]
+    );
+}
+
+#[test]
 fn a_gauge_row_shows_the_first_window_and_the_tightest_other() {
     let window = |kind, used| Window::new(kind, used, None, None);
     let windows = [
