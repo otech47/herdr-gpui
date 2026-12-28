@@ -2,16 +2,18 @@
 //! connected device. Every window lists them above its own tabs while they
 //! wait, and a press brings forward the window that shows their space.
 
-use super::{ListedTab, tab_line, tab_title, views::workspace_label_by_id};
+use super::{ListedTab, lines::TabRow, tab_title, views::workspace_label_by_id};
 use crate::{
     HerdrWindow,
     sidebar::{
         agents::Mark,
         cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
         label_text,
+        tokens::TextRole,
     },
 };
 use gpui::{prelude::*, *};
+use herdr_board::tab_lines;
 use herdr_client::protocol::AgentStatus;
 
 impl HerdrWindow {
@@ -63,6 +65,18 @@ impl HerdrWindow {
                         .get(&endpoint.connection.target, &agent.pane_id)
                 })
                 .map(|model| crate::agent_models::tooltip(None, model, &self.theme));
+            // An offer is answered in the window that lists the tab.
+            let mut drawn = TabRow::new(
+                tab_lines(
+                    Mark::Status(AgentStatus::Blocked),
+                    agent.and_then(|agent| agent.agent.as_deref()),
+                    &name,
+                    None,
+                    None,
+                ),
+                row_cx.theme,
+            );
+            drawn.line.tag(place, TextRole::Muted);
             let key = format!("waiting-{}-{}", endpoint.id, row.tab.tab_id);
             let device = endpoint.id.clone();
             let workspace = row.tab.workspace_id.clone();
@@ -73,16 +87,11 @@ impl HerdrWindow {
                     RowData::Agent(AgentRow {
                         key: key.clone(),
                         name: name.as_str(),
-                        icon: match agent {
-                            Some(agent) => {
-                                crate::icons::AgentIcon::from_identity(agent.agent.as_deref())
-                            }
-                            None => crate::icons::AgentIcon::Generic,
-                        },
-                        status: Mark::Status(AgentStatus::Blocked),
+                        icon: drawn.icon,
+                        status: drawn.mark,
                         place: None,
                         status_text: None,
-                        lines: vec![tab_line(&name, "", Some(&place))],
+                        lines: vec![drawn.line.tokens],
                         icon_line: Some(0),
                     }),
                     row_cx,

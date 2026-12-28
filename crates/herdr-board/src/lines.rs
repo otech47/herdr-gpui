@@ -109,7 +109,7 @@ fn close_line(ready: CloseReady<'_>) -> Line {
             action,
             label: label.to_owned(),
             pane_id: ready.pane.to_owned(),
-            offer: ready.seq.to_string(),
+            offer: ready.offer(),
         })
     };
     std::iter::once(word)

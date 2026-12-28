@@ -54,6 +54,11 @@ impl<'a> CloseReady<'a> {
             .find_map(Self::of)
     }
 
+    /// What an answer to this suggestion names.
+    pub fn offer(&self) -> String {
+        self.seq.to_string()
+    }
+
     /// The reason, cut to a length a row or a tooltip can show.
     pub fn note(&self) -> Option<String> {
         let note = self.note?;

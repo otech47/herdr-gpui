@@ -6,13 +6,8 @@
 //! The refresh icon on a hovered Claude tab has the session-title script on
 //! the session's Mac name the session, and offers that name the same way.
 
-use super::{
-    layout::ROW_GROUP,
-    row_answer::{self, on_device},
-    tokens::{ResolvedToken, TextRole, TokenKind},
-};
-use crate::teleport::Host;
-use crate::{HerdrWindow, config::TokenStyle};
+use super::{layout::ROW_GROUP, row_answer::on_device};
+use crate::{HerdrWindow, teleport::Host};
 use gpui::{prelude::*, *};
 use herdr_board::{TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, TitleRequest, agent_token};
 use herdr_client::{ConnectTarget, protocol::ClientShellAgent, shell_quote};
@@ -37,17 +32,6 @@ impl Answer {
     }
 }
 
-/// The row's extra line, which names the offered title.
-pub(super) fn line(request: TitleRequest<'_>) -> Vec<ResolvedToken> {
-    vec![ResolvedToken {
-        kind: TokenKind::Text(
-            format!("rename to {}", request.title).into(),
-            TextRole::Muted,
-        ),
-        style: TokenStyle::default(),
-    }]
-}
-
 impl HerdrWindow {
     /// Whether this window already answered `request` on device `endpoint`.
     /// The answer reaches the device's snapshot a moment after the click.
@@ -67,49 +51,6 @@ impl HerdrWindow {
         let key = (self.endpoints[endpoint].id.clone(), agent.pane_id.clone());
         matches!(self.title_answers.get(&key), Some((answered, Answer::Accept)) if answered == title)
             .then_some(title)
-    }
-
-    /// The check and the cross for `request` on row `key` of device `endpoint`.
-    pub(super) fn title_request_controls(
-        &self,
-        key: &str,
-        endpoint: usize,
-        request: TitleRequest<'_>,
-        size: f32,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        row_answer::pair(
-            format!("title-request-{key}"),
-            self.title_answer_button(key, endpoint, request, Answer::Accept, size, cx),
-            self.title_answer_button(key, endpoint, request, Answer::Reject, size, cx),
-        )
-    }
-
-    fn title_answer_button(
-        &self,
-        key: &str,
-        endpoint: usize,
-        request: TitleRequest<'_>,
-        answer: Answer,
-        size: f32,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let selector = format!("title-{}-{key}", answer.word());
-        // The row cuts a long title, so the check's tooltip names it in full.
-        let (icon, hint): (_, SharedString) = match answer {
-            Answer::Accept => (
-                row_answer::CHECK,
-                format!("Rename to {}", request.title).into(),
-            ),
-            Answer::Reject => (row_answer::CROSS, "Keep the current name".into()),
-        };
-        let (pane, title) = (request.pane.to_owned(), request.title.to_owned());
-        row_answer::button(selector, icon, self.theme.muted, hint, size, &self.theme).on_click(
-            cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.answer_title(endpoint, &pane, &title, answer, cx);
-            }),
-        )
     }
 
     /// Whether the session-title script is naming `agent`'s session.
@@ -197,7 +138,7 @@ impl HerdrWindow {
         cx.notify();
     }
 
-    fn answer_title(
+    pub(super) fn answer_title(
         &mut self,
         endpoint: usize,
         pane: &str,

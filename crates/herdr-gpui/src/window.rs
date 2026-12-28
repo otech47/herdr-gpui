@@ -265,9 +265,10 @@ pub(crate) struct HerdrWindow {
     /// title answered, until the device's snapshot carries the answer.
     pub(crate) title_answers:
         std::collections::HashMap<(String, String), (String, sidebar::TitleAnswer)>,
-    /// The seq at which this window kept a tab open, by device id and pane.
-    /// It hides the suggestion before the device's snapshot carries the answer.
-    pub(crate) close_kept: std::collections::HashMap<(String, String), u64>,
+    /// The close suggestion this window kept a tab open against, by device id
+    /// and pane. It stays hidden here before the device's snapshot carries the
+    /// answer.
+    pub(crate) close_kept: std::collections::HashMap<(String, String), String>,
     /// When this window asked for a new title, by device id and pane, until
     /// the device's snapshot carries the ask.
     pub(crate) title_refreshes: std::collections::HashMap<(String, String), std::time::Instant>,

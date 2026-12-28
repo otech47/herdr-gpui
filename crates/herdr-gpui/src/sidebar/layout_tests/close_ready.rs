@@ -130,7 +130,7 @@ fn the_cross_keeps_the_tab_and_removes_the_line(cx: &mut gpui::TestAppContext) {
         assert!(view.pending_navigation.is_none());
         assert!(view.tab_row_drag.is_none());
         let key = (view.endpoints[0].id.clone(), "p0".to_owned());
-        assert_eq!(view.close_kept.get(&key), Some(&3));
+        assert_eq!(view.close_kept.get(&key).map(String::as_str), Some("3"));
     });
     assert!(cx.debug_bounds("close-ready-tab-t0").is_none());
     assert_eq!(cx.debug_bounds("row-tab-t0").unwrap().size, plain.size);

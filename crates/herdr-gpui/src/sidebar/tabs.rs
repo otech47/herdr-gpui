@@ -5,24 +5,23 @@
 
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
-    close_ready, control, label_text,
+    control, label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
     row_answer,
     tab_reorder::row_key,
-    title_request,
-    tokens::{ResolvedToken, TextRole, TokenKind},
+    tokens::{TextRole, TokenKind},
     trailing::Trailing,
 };
-use crate::{
-    HerdrWindow, NavigationTarget, config::TokenStyle, preferences::TabsView, reorder::preview,
-};
+use crate::{HerdrWindow, NavigationTarget, preferences::TabsView, reorder::preview};
 use gpui::{prelude::*, *};
-use herdr_board::{CloseReady, TitleRequest};
+use herdr_board::{CloseReady, TitleRequest, tab_lines};
+use lines::TabRow;
 use std::{ops::Range, time::Instant};
 
 pub(super) mod attention;
 mod elsewhere;
+pub(in crate::sidebar) mod lines;
 pub(in crate::sidebar) mod switches;
 mod views;
 pub(super) use herdr_board::tab_title;
@@ -155,7 +154,6 @@ impl HerdrWindow {
             let id = row.tab.tab_id.clone();
             let endpoint_id = endpoint.id.clone();
             let context_id = id.clone();
-            let close_id = id.clone();
             let press_id = id.clone();
             let press_endpoint = row.endpoint;
             let navigate_endpoint = endpoint_id.clone();
@@ -204,8 +202,23 @@ impl HerdrWindow {
             let trailing = Trailing::new(&context);
             let request = TitleRequest::in_tab(&row.snapshot.agents, &row.tab.tab_id)
                 .filter(|request| own && !self.title_answered(row.endpoint, *request));
+            let TabRow {
+                mark,
+                icon,
+                mut line,
+                offers,
+            } = TabRow::new(
+                tab_lines(
+                    self.mark(row.endpoint, agent, row.tab.agent_status),
+                    agent.and_then(|agent| agent.agent.as_deref()),
+                    member.map_or(name.as_str(), |m| m.provider),
+                    ready,
+                    request,
+                ),
+                &self.theme,
+            );
             // Either offered line ends in a check and a cross.
-            let answered = request.is_some() || own && ready.is_some();
+            let answered = own && !offers.is_empty();
             let answer = answered.then(|| row_answer::trailing(&context));
             // A tab working on a request to Jarvis shows it in the panel.
             let request_id = member
@@ -219,62 +232,41 @@ impl HerdrWindow {
                 .as_ref()
                 .map_or(last, |answer| last.wider(answer))
                 .context(&context);
-            let mut line = tab_line(
-                member.map_or(name.as_str(), |m| m.provider),
-                position + 1,
-                device.filter(|_| member.is_none()),
-            );
-            let detail_start = line.len();
+            // Listing every device's tabs together, the device's name takes
+            // the number's place.
+            match device.filter(|_| member.is_none()) {
+                Some(device) => line.tag(device.to_owned(), TextRole::Muted),
+                None => line.number(position + 1),
+            }
+            let detail_start = line.tokens.len();
             if let Some(member) = member {
-                line.push(ResolvedToken {
-                    kind: TokenKind::Tag(member.state.into(), TextRole::Secondary),
-                    style: TokenStyle::default(),
-                });
+                line.tag(member.state, TextRole::Secondary);
             }
             if pages > 0 {
-                line.push(ResolvedToken {
-                    kind: TokenKind::Tag(
-                        format!("{pages} {}", if pages == 1 { "page" } else { "pages" }).into(),
-                        TextRole::Secondary,
-                    ),
-                    style: TokenStyle::default(),
-                });
+                let unit = if pages == 1 { "page" } else { "pages" };
+                line.tag(format!("{pages} {unit}"), TextRole::Secondary);
             }
             let mut lines = if let Some(member) = member
-                && !first_agent_line_fits(&line, &tab_cx)
+                && !first_agent_line_fits(&line.tokens, &tab_cx)
             {
-                let mut detail = line.split_off(detail_start);
+                let mut detail = line.tokens.split_off(detail_start);
                 if let Some(status) = detail.first_mut() {
                     status.kind = TokenKind::Text(member.state.into(), TextRole::Secondary);
                 }
-                vec![line, detail]
+                vec![line.tokens, detail]
             } else {
-                vec![line]
+                vec![line.tokens]
             };
-            // The close suggestion comes first: a tab about to close needs
-            // no new name.
-            let close = ready.and_then(|ready| {
-                let slot =
-                    own.then(|| row_answer::trailing(&context).on_line(lines.len(), &tab_cx));
-                lines.push(close_ready::line(ready, &self.theme));
-                let key = format!("tab-{id}");
-                slot.map(|slot| {
-                    slot.place(self.close_ready_controls(
-                        &key,
-                        row.endpoint,
-                        &close_id,
-                        ready,
-                        slot.size,
-                        cx,
-                    ))
-                })
-            });
-            let answer = request.map(|request| {
-                let slot = row_answer::trailing(&context).on_line(lines.len(), &tab_cx);
-                lines.push(title_request::line(request));
-                let key = format!("tab-{id}");
-                slot.place(self.title_request_controls(&key, row.endpoint, request, slot.size, cx))
-            });
+            let mut answers = Vec::new();
+            for offer in offers {
+                if own {
+                    let slot = row_answer::trailing(&context).on_line(lines.len(), &tab_cx);
+                    let key = format!("tab-{id}");
+                    let pair = self.answers(&key, row.endpoint, &id, &offer, slot.size, cx);
+                    answers.extend(pair.map(|pair| slot.place(pair)));
+                }
+                lines.push(offer.tokens);
+            }
             let selected = own
                 && self
                     .active_page_session(cx)
@@ -315,13 +307,8 @@ impl HerdrWindow {
                         format!("tab-{endpoint_id}-{id}")
                     },
                     name: name.as_str(),
-                    icon: match agent {
-                        Some(agent) => {
-                            crate::icons::AgentIcon::from_identity(agent.agent.as_deref())
-                        }
-                        None => crate::icons::AgentIcon::Generic,
-                    },
-                    status: self.mark(row.endpoint, agent, row.tab.agent_status),
+                    icon,
+                    status: mark,
                     place: None,
                     status_text: None,
                     lines,
@@ -332,10 +319,9 @@ impl HerdrWindow {
             .selected(selected)
             .row()
             .when(own, |row| {
-                row.child(trailing.place(self.tab_close_button(&close_id, cx)))
+                row.child(trailing.place(self.tab_close_button(&id, cx)))
             })
-            .when_some(close, |row, close| row.child(close))
-            .when_some(answer, |row, answer| row.child(answer))
+            .children(answers)
             .when_some(refresh, |row, refresh| row.child(refresh))
             .when_some(conversation, |row, button| row.child(button))
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))
@@ -560,44 +546,4 @@ fn tab_group_line(
             ))
         })
         .into_any_element()
-}
-
-/// A tab's one sidebar line: the position cmd-`number` counts, in the agent
-/// role beside the agent's icon, then the title in the name color without an
-/// agent row's bold. Listing every device's tabs together, the device's name
-/// takes the number's place, small at the line's end so the titles line up.
-pub(super) fn tab_line(
-    title: &str,
-    number: impl ToString,
-    device: Option<&str>,
-) -> Vec<ResolvedToken> {
-    let plain = |kind| ResolvedToken {
-        kind,
-        style: TokenStyle::default(),
-    };
-    let title = ResolvedToken {
-        kind: TokenKind::Text(SharedString::from(title.to_owned()), TextRole::Workspace),
-        style: TokenStyle {
-            bold: Some(false),
-            ..TokenStyle::default()
-        },
-    };
-    match device {
-        Some(device) => vec![
-            plain(TokenKind::StateIcon),
-            title,
-            plain(TokenKind::Tag(
-                SharedString::from(device.to_owned()),
-                TextRole::Muted,
-            )),
-        ],
-        None => vec![
-            plain(TokenKind::StateIcon),
-            plain(TokenKind::Text(
-                SharedString::from(number.to_string()),
-                TextRole::Agent,
-            )),
-            title,
-        ],
-    }
 }

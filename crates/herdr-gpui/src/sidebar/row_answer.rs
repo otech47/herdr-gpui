@@ -2,13 +2,14 @@
 //! or a close suggestion. Both pairs take the same room and the same shape,
 //! and each answer is written on the device that runs the tab.
 
-use super::{cell::RowContext, trailing::Trailing};
-use crate::{config::Theme, teleport::Host};
+use super::{TitleAnswer, cell::RowContext, close_ready, tabs::lines::TabLine, trailing::Trailing};
+use crate::{HerdrWindow, browser::Pick, config::Theme, teleport::Host};
 use gpui::{prelude::*, *};
+use herdr_board::{Action, Button};
 use herdr_client::ConnectTarget;
 
-pub(super) const CHECK: &str = "icons/check.svg";
-pub(super) const CROSS: &str = "icons/close.svg";
+const CHECK: &str = "icons/check.svg";
+const CROSS: &str = "icons/close.svg";
 const GAP: f32 = 2.;
 const ICON: f32 = 10.;
 
@@ -17,22 +18,80 @@ pub(super) fn trailing(cx: &RowContext<'_>) -> Trailing {
     Trailing::wide(cx, 2. * Trailing::new(cx).size + GAP)
 }
 
-/// The pair, which answers to `selector`.
-pub(super) fn pair(selector: String, check: Stateful<Div>, cross: Stateful<Div>) -> Stateful<Div> {
-    div()
-        .id(SharedString::from(selector.clone()))
-        .debug_selector(move || selector.clone())
-        .flex()
-        .items_center()
-        .gap(px(GAP))
-        .child(check)
-        .child(cross)
+impl HerdrWindow {
+    /// The check and the cross that answer `offer`, a line of row `key`. The
+    /// row stands for tab `tab` of device `endpoint`. A line without buttons
+    /// has nothing to answer.
+    pub(super) fn answers(
+        &self,
+        key: &str,
+        endpoint: usize,
+        tab: &str,
+        offer: &TabLine,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let theme = &self.theme;
+        let selector = match offer.buttons.first()?.action {
+            Action::CloseAccept | Action::CloseDismiss => format!("close-ready-{key}"),
+            Action::TitleAccept | Action::TitleDismiss => format!("title-request-{key}"),
+        };
+        let buttons = offer.buttons.iter().map(|answer| {
+            let (name, icon, color, reason) = match answer.action {
+                Action::CloseAccept => {
+                    let color = close_ready::color(theme);
+                    ("close-accept", CHECK, color, offer.text())
+                }
+                Action::CloseDismiss => ("close-keep", CROSS, theme.muted, None),
+                Action::TitleAccept => ("title-accept", CHECK, theme.muted, None),
+                Action::TitleDismiss => ("title-reject", CROSS, theme.muted, None),
+            };
+            let hint = close_ready::hint(&answer.label, reason.map(AsRef::as_ref));
+            let (tab, answer) = (tab.to_owned(), answer.clone());
+            button(format!("{name}-{key}"), icon, color, hint, size, theme).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.answer(endpoint, &tab, &answer, window, cx);
+                },
+            ))
+        });
+        let pair = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .children(buttons);
+        Some(pair)
+    }
+
+    /// The check of a close suggestion opens the dialog that asks first.
+    fn answer(
+        &mut self,
+        endpoint: usize,
+        tab: &str,
+        button: &Button,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (pane, offer) = (&button.pane_id, &button.offer);
+        match button.action {
+            Action::CloseAccept => self.ask_session_close(Pick::Herdr(tab.to_owned()), window, cx),
+            Action::CloseDismiss => self.keep_tab_open(endpoint, pane, offer, cx),
+            Action::TitleAccept => {
+                self.answer_title(endpoint, pane, offer, TitleAnswer::Accept, cx);
+            }
+            Action::TitleDismiss => {
+                self.answer_title(endpoint, pane, offer, TitleAnswer::Reject, cx);
+            }
+        }
+    }
 }
 
 /// One square button of the pair: `icon` in `color`, with `hint` as its
 /// tooltip. A press stays on the button, so the row under it neither
 /// navigates nor starts a drag. The caller adds the click.
-pub(super) fn button(
+fn button(
     selector: String,
     icon: &'static str,
     color: u32,
