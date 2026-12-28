@@ -68,7 +68,7 @@ The launcher chords are `[[launchers]]` entries in the local app config: ctrl-cm
 | `config.toml` key commands | after `herdr server reload-config` |
 | a menu shortcut override with `defaults write so.pen.herdr-gpui.dev NSUserKeyEquivalents` | within a minute |
 | any code in this repository | after `just bundle release`, the install, and an app relaunch |
-| `crates/herdr-board`, `crates/herdr-board-server` or the crates they use | on the phone after `python3 .agents/deploy-board.py`, which rebuilds the Mini's board server and restarts it |
+| `crates/herdr-board`, `crates/herdr-board-server` or the crates they use | on the phone after `python3 .agents/deploy-board.py`, which rebuilds the board servers of the Mini and the Studio and restarts them |
 | daemon code in `~/tools/herdr` | after `herdr server stop` and reopening the app, on each Mac, by Oscar |
 | a deleted signing keychain | after Oscar grants App Management and Full Disk Access again |
 
@@ -81,7 +81,7 @@ just bundle release
 ditto target/release/Herdr.app /Applications/Herdr.app
 ```
 
-After the install, run `python3 .agents/deploy-board.py` without asking. It does nothing when the board code has not changed since the Mini's build, and `relaunch.py` prints whether the Mini is behind.
+After the install, run `python3 .agents/deploy-board.py` without asking. It does nothing for a Mac whose build has the same board code, and `relaunch.py` prints which Mac is behind.
 
 `just ci` runs the format check, the file size limit, clippy and the workspace tests. `cargo nextest` is not installed. A focused run is `cargo test --locked -p herdr-gpui --bin herdr-gpui -- <filter>`. The test `login_env::unix::tests::timeout_kills_shell_and_descendant_group` fails now and then under the full suite's load and passes alone, so rerun it alone before calling the gate red. After editing `config-gpui.example.toml`, rerun the provider settings test with `HERDR_BLESS_EXAMPLE=1`.
 
