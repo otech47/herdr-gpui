@@ -2,9 +2,7 @@
 """Deploy the board server to the Macs that serve Jarvis, skipping any already current.
 
 usage: python3 .agents/deploy-board.py [--check] [--force] [--owner SESSION]
-
---check only reports which Macs are behind.
-Exit 0 when every Mac runs this checkout's board code, 1 when a step failed, 4 when --check finds one behind.
+exit codes: 0 all current, 1 a step failed, 4 --check found one behind
 """
 import argparse
 import hashlib
