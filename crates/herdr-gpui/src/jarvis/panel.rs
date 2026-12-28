@@ -97,7 +97,6 @@ enum Asked {
 
 #[cfg(test)]
 impl Panel {
-    /// As though the page had been asked for at `base`.
     pub(crate) fn ask(&mut self, base: Url) {
         self.asked = Some((base, Instant::now()));
     }
