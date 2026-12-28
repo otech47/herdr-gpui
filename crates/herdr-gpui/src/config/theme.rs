@@ -9,6 +9,8 @@ use std::{
 };
 
 const FOLLOW_HERDR: &str = "Follow Herdr";
+/// The accent of the Jarvis page and phone app.
+pub(crate) const JARVIS_MINT: u32 = 0x9df5cb;
 
 /// A `theme` value: one theme, or Ghostty's `light:NAME,dark:NAME`, which
 /// follows the system appearance. Either side may itself be a built-in, file,
@@ -226,6 +228,9 @@ pub struct Theme {
     /// Herdr's optional `sidebar_bg`, which colors only the sidebar. Unset,
     /// the sidebar stays on [`Self::surface`].
     pub sidebar: Option<u32>,
+    /// The accent of a theme that does not take its magenta for one. Put in
+    /// the palette, it would recolor the magenta text of terminal programs.
+    pub accent: Option<u32>,
     pub palette: [u32; 256],
     /// Applied by [`Theme::with_contrast`]; every theme loads as `Standard`.
     pub contrast: Contrast,
@@ -256,6 +261,7 @@ impl Default for Theme {
             active: 0x2b2933,
             muted: 0x827e91,
             sidebar: None,
+            accent: None,
             palette,
             contrast: Contrast::Standard,
         }
@@ -279,12 +285,13 @@ impl Theme {
         "Dracula",
         "Catppuccin Mocha",
         "Catppuccin Latte",
+        "Jarvis",
     ];
 
     /// The theme's primary accent, used for selection colors that must read as
     /// chosen rather than merely hovered.
     pub fn primary(&self) -> u32 {
-        self.palette[5]
+        self.accent.unwrap_or(self.palette[5])
     }
 
     /// The sidebar's fill: Herdr's `sidebar_bg` when set, else the surface.
@@ -356,10 +363,30 @@ impl Theme {
         self.muted = blend(55);
     }
 
+    /// The colors of the Jarvis phone app, with terminal colors to match.
+    fn jarvis() -> Self {
+        let mut theme = Self {
+            background: 0x0b1217,
+            foreground: 0xd4e2e9,
+            cursor: 0xd4e2e9,
+            surface: 0x111c24,
+            active: 0x182833,
+            muted: 0x8ca1ac,
+            accent: Some(JARVIS_MINT),
+            ..Self::default()
+        };
+        theme.palette[..16].copy_from_slice(&[
+            0x223642, 0xf3a3a6, 0x3fb487, 0xecc58e, 0x8fb8e8, 0xc3aee6, 0x68bfc9, 0xa9bcc6,
+            0x768a94, 0xffb9ba, 0x9df5cb, 0xf5d08a, 0xb0d4ff, 0xd9c6fe, 0x9bdee6, 0xf0f6f8,
+        ]);
+        theme
+    }
+
     pub(crate) fn builtin(name: &str) -> Option<Self> {
         // Small hand-authored palettes; no external theme assets are bundled.
         let (background, foreground, ansi) = match name {
             "Default" => return Some(Self::default()),
+            "Jarvis" => return Some(Self::jarvis()),
             "Nord" => (
                 0x2e3440,
                 0xd8dee9,

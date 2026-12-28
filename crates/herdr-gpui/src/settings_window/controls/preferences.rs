@@ -245,7 +245,7 @@ mod tests {
                     );
                 }
                 // Shared/custom themes can use a dark purple accent even on light chrome.
-                theme.palette[5] = 0x8839ef;
+                theme.accent = Some(0x8839ef);
                 let (track, thumb) = switch_colors(&theme, true);
                 assert_eq!(track, 0x8839ef);
                 assert!(luminance(thumb) > luminance(track));

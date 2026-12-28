@@ -9,9 +9,9 @@ fn primary_selection_text_contrasts_in_every_builtin_theme() {
     for name in Theme::BUILTIN_NAMES {
         let theme = Theme::builtin(name).unwrap_or_else(|| panic!("missing theme {name}"));
         assert_eq!(
-            theme.primary(),
-            theme.palette[5],
-            "{name}: accent is ANSI 5"
+            theme.primary() == theme.palette[5],
+            *name != "Jarvis",
+            "{name}: the accent is ANSI 5 unless the theme names one"
         );
         // The tab fill is the softened wash, not the raw accent.
         let primary = theme.primary_wash();
@@ -37,6 +37,20 @@ fn primary_selection_text_contrasts_in_every_builtin_theme() {
             "{name}: the other text color contrasts more"
         );
     }
+}
+
+#[test]
+fn the_jarvis_theme_has_a_mint_accent_and_terminal_colors_that_read_as_text() -> anyhow::Result<()>
+{
+    let theme = Theme::builtin("Jarvis").context("missing theme")?;
+    assert_eq!(theme.primary(), 0x9df5cb);
+    for (index, color) in theme.palette[..16].iter().enumerate().skip(1) {
+        let ratio = crate::contrast::ratio(*color, theme.background);
+        assert!(ratio >= 4.5, "color {index} is {ratio} to 1");
+    }
+    // A program that writes in magenta still does.
+    assert_eq!(theme.palette[5], 0xc3aee6);
+    Ok(())
 }
 
 #[test]
@@ -169,7 +183,7 @@ fn default_palette_and_builtins() -> anyhow::Result<()> {
     assert_eq!(default.palette[232], 0x080808);
     assert_eq!(default.palette[255], 0xeeeeee);
     assert_eq!(default.surface, 0x1c1c22);
-    for name in ["Nord", "Dracula", "Catppuccin Mocha", "Catppuccin Latte"] {
+    for &name in &Theme::BUILTIN_NAMES[1..] {
         let theme = Config {
             theme: name.into(),
             ..Config::default()

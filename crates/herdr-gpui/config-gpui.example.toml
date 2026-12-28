@@ -16,7 +16,7 @@
 # none. Uninstalled names are ignored, and at most 8 are accepted per section.
 # Saved changes to the local file reload automatically in every GUI window.
 
-# Built-ins: Default, Nord, Dracula, Catppuccin Mocha, Catppuccin Latte.
+# Built-ins: Default, Nord, Dracula, Catppuccin Mocha, Catppuccin Latte, Jarvis.
 # Also accepts a Ghostty theme name, an absolute path, or a ~/ path.
 # Set "Follow Herdr" in config-gpui.local.toml to follow the local Herdr theme.
 # To follow the system light/dark appearance, name a theme for each side, as

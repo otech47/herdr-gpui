@@ -53,6 +53,7 @@ fn discovers_sorted_names_and_loads_in_precedence_order() -> anyhow::Result<()> 
             "Default",
             "Dracula",
             "Follow Herdr",
+            "Jarvis",
             "Nord",
             "zebra",
         ]
