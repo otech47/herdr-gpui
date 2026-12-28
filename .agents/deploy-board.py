@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Build herdr-board-server from this checkout and run it on the Macs that serve Jarvis.
+"""Build and deploy herdr-board-server to the Macs that serve Jarvis, skipping any already current.
 
 usage: python3 .agents/deploy-board.py [--check] [--force] [--owner SESSION]
 
-Each Mac records the commit its board server was built from. Nothing is built or copied for a Mac when
-no board code changed since that commit. --check only reports which Macs are behind.
-Exit 0 when every Mac runs this checkout's board code, 1 when a step failed, 4 when --check finds
-one behind.
+--check only reports which Macs are behind.
+Exit 0 when every Mac runs this checkout's board code, 1 when a step failed, 4 when --check finds one behind.
 """
 import argparse
 import hashlib
