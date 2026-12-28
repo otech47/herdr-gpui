@@ -11,6 +11,7 @@ mod hierarchy;
 mod icons;
 mod lines;
 mod offers;
+mod sample;
 mod tabs;
 mod usage;
 

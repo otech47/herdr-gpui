@@ -16,7 +16,10 @@ The functions `build` is made of are public too: `listed_tabs`, `sort_by_attenti
 
 ```text
 herdr-board-server --port 7480 [--label NAME] [--ssh LABEL=TARGET]...
+herdr-board-server --sample
 ```
+
+With `--sample` it prints one board and exits. The board has invented tabs with a row of every kind: a tab in each state, one with no agent, each kind of offer, and a tab for each agent that has an icon. Check a client's drawing against it.
 
 The server follows the Herdr daemon of the machine it runs on and of each `--ssh` target. It also follows every device saved in the Herdr app on this machine and on each `--ssh` target. A device added in the app is on the board within a minute, with no change to how the server starts. A saved device that is this machine, or a daemon already followed, is not followed twice.
 

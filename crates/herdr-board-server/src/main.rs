@@ -12,7 +12,8 @@ mod tests;
 
 pub use error::{Error, Result};
 
-use std::{process::ExitCode, sync::Arc};
+use args::Command;
+use std::{io::Write, process::ExitCode, sync::Arc};
 
 fn main() -> ExitCode {
     match run() {
@@ -25,7 +26,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let args = args::Args::parse(std::env::args().skip(1))?;
+    let args = match Command::parse(std::env::args().skip(1))? {
+        Command::Serve(args) => args,
+        Command::Sample => return print_sample(std::io::stdout()),
+    };
     let named = devices::named(&args);
     let hub = Arc::new(hub::Hub::new()?);
     let listener = http::listen(args.port)?;
@@ -36,4 +40,9 @@ fn run() -> Result<()> {
     devices::watch(hub.clone(), named);
     http::serve(&listener, &hub);
     Ok(())
+}
+
+fn print_sample(mut to: impl Write) -> Result<()> {
+    let board = herdr_board::sample().board.to_json()?;
+    writeln!(to, "{board}").map_err(Error::Print)
 }

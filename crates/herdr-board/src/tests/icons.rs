@@ -35,6 +35,7 @@ fn every_herdr_agent_label_has_its_own_icon() {
     for label in HERDR_AGENT_LABELS {
         let icon = AgentIcon::from_identity(Some(label));
         assert_ne!(icon, AgentIcon::Generic, "{label}");
+        assert_eq!(icon.identity(), Some(label));
         assert_eq!(icon.path(), format!("icons/agent-{label}.svg"));
         assert!(!seen.contains(&icon), "{label}");
         seen.push(icon);

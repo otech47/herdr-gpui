@@ -1,5 +1,5 @@
 use super::*;
-use crate::Error;
+use crate::{Error, args::Command};
 
 fn parse(args: &[&str]) -> crate::Result<Args> {
     Args::parse(args.iter().map(|arg| (*arg).to_owned()))
@@ -30,6 +30,26 @@ fn malformed_arguments_are_refused() {
     ] {
         assert!(matches!(parse(args), Err(Error::Usage(_))), "{args:?}");
     }
+}
+
+#[test]
+fn the_sample_stands_alone() {
+    let command = |args: &[&str]| Command::parse(args.iter().map(|arg| (*arg).to_owned()));
+    assert_eq!(command(&["--sample"]).unwrap(), Command::Sample);
+    assert!(matches!(
+        command(&["--port", "1"]).unwrap(),
+        Command::Serve(Args { port: 1, .. })
+    ));
+    for args in [
+        &["--sample", "--port", "1"][..],
+        &["--port", "1", "--sample"],
+    ] {
+        assert!(matches!(command(args), Err(Error::Usage(_))), "{args:?}");
+    }
+    let mut printed = Vec::new();
+    crate::print_sample(&mut printed).unwrap();
+    let board: herdr_board::Board = serde_json::from_slice(&printed).unwrap();
+    assert_eq!(board, herdr_board::sample().board);
 }
 
 #[test]

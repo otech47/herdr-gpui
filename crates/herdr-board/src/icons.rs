@@ -25,6 +25,14 @@ macro_rules! agent_icons {
                 }
             }
 
+            /// `None` for an agent without an icon of its own.
+            pub fn identity(self) -> Option<&'static str> {
+                match self {
+                    $(Self::$variant => Some($label),)+
+                    Self::Generic => None,
+                }
+            }
+
             /// The file's place in the repository's `assets` folder.
             pub fn path(self) -> &'static str {
                 match self {

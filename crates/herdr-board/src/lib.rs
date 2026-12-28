@@ -13,6 +13,7 @@ mod icons;
 mod lines;
 mod mark;
 mod offers;
+mod sample;
 mod tabs;
 mod text;
 pub mod usage;
@@ -37,6 +38,7 @@ pub use icons::{AgentIcon, AgentStyle};
 pub use lines::{Action, Button, Line, Part, Role, tab_lines};
 pub use mark::{Mark, MarkStyle, status_priority, status_symbol, status_text};
 pub use offers::{CLOSE_KEPT, CLOSE_READY, CloseReady, TitleRequest};
+pub use sample::{Sample, sample};
 pub use tabs::{
     ListedTab, Source, TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, accepted_title, agent_token,
     listed_tabs, sort_by_attention, tab_agent, tab_title, waiting_elsewhere, waiting_place,
