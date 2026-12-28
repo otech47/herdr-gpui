@@ -7,6 +7,7 @@ mod agents;
 mod attention;
 mod board;
 mod hierarchy;
+mod offers;
 mod tabs;
 mod usage;
 

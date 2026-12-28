@@ -14,7 +14,7 @@ use super::{
 use crate::teleport::Host;
 use crate::{HerdrWindow, config::TokenStyle};
 use gpui::{prelude::*, *};
-use herdr_board::{TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, agent_token};
+use herdr_board::{TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, TitleRequest, agent_token};
 use herdr_client::{ConnectTarget, protocol::ClientShellAgent, shell_quote};
 
 /// The reporter the hook writes under, so it can clear the answer too.
@@ -37,39 +37,15 @@ impl Answer {
     }
 }
 
-/// A request that has no answer yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct TitleRequest<'a> {
-    pub(super) pane: &'a str,
-    pub(super) title: &'a str,
-}
-
-impl<'a> TitleRequest<'a> {
-    pub(super) fn of(agent: &'a ClientShellAgent) -> Option<Self> {
-        if agent_token(agent, TITLE_ANSWER).is_some() {
-            return None;
-        }
-        Some(Self {
-            pane: &agent.pane_id,
-            title: agent_token(agent, TITLE_REQUEST)?,
-        })
-    }
-
-    /// The first request among the agents in tab `tab`.
-    pub(super) fn in_tab(agents: &'a [ClientShellAgent], tab: &str) -> Option<Self> {
-        agents
-            .iter()
-            .filter(|agent| agent.tab_id == tab)
-            .find_map(Self::of)
-    }
-
-    /// The row's extra line, which names the offered title.
-    pub(super) fn line(self) -> Vec<ResolvedToken> {
-        vec![ResolvedToken {
-            kind: TokenKind::Text(format!("rename to {}", self.title).into(), TextRole::Muted),
-            style: TokenStyle::default(),
-        }]
-    }
+/// The row's extra line, which names the offered title.
+pub(super) fn line(request: TitleRequest<'_>) -> Vec<ResolvedToken> {
+    vec![ResolvedToken {
+        kind: TokenKind::Text(
+            format!("rename to {}", request.title).into(),
+            TextRole::Muted,
+        ),
+        style: TokenStyle::default(),
+    }]
 }
 
 impl HerdrWindow {

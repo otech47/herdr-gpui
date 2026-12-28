@@ -5,13 +5,12 @@
 
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
-    close_ready::CloseReady,
-    control, label_text,
+    close_ready, control, label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
     row_answer,
     tab_reorder::row_key,
-    title_request::TitleRequest,
+    title_request,
     tokens::{ResolvedToken, TextRole, TokenKind},
     trailing::Trailing,
 };
@@ -19,6 +18,7 @@ use crate::{
     HerdrWindow, NavigationTarget, config::TokenStyle, preferences::TabsView, reorder::preview,
 };
 use gpui::{prelude::*, *};
+use herdr_board::{CloseReady, TitleRequest};
 use std::{ops::Range, time::Instant};
 
 pub(super) mod attention;
@@ -256,7 +256,7 @@ impl HerdrWindow {
             let close = ready.and_then(|ready| {
                 let slot =
                     own.then(|| row_answer::trailing(&context).on_line(lines.len(), &tab_cx));
-                lines.push(ready.line(&self.theme));
+                lines.push(close_ready::line(ready, &self.theme));
                 let key = format!("tab-{id}");
                 slot.map(|slot| {
                     slot.place(self.close_ready_controls(
@@ -271,7 +271,7 @@ impl HerdrWindow {
             });
             let answer = request.map(|request| {
                 let slot = row_answer::trailing(&context).on_line(lines.len(), &tab_cx);
-                lines.push(request.line());
+                lines.push(title_request::line(request));
                 let key = format!("tab-{id}");
                 slot.place(self.title_request_controls(&key, row.endpoint, request, slot.size, cx))
             });

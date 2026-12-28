@@ -7,8 +7,7 @@ use super::{
     agents::{Indicators, Mark, agent_place, state_label, status_text},
     agents_sort,
     cell::{AgentRow, Cell, Fold, RowContext, RowData, WorkspaceRow, layout_for},
-    close_ready::{self, CloseReady},
-    label_text, layout, line_height,
+    close_ready, label_text, layout, line_height,
     reorder::{self, Plan},
     row::{RowIcon, RowLift, RowTree},
     sections::header_height,
@@ -20,6 +19,7 @@ use super::{
 };
 use crate::{HerdrWindow, NavigationTarget, fonts::StyledFont, preferences::Section};
 use gpui::{prelude::*, *};
+use herdr_board::CloseReady;
 
 impl HerdrWindow {
     pub(crate) fn render_sidebar(

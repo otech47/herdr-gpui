@@ -17,106 +17,44 @@ use crate::{
     teleport::Host,
 };
 use gpui::{prelude::*, *};
-use herdr_board::agent_token;
-use herdr_client::protocol::{AgentStatus, ClientShellAgent};
+use herdr_board::{CLOSE_KEPT, CLOSE_READY, CloseReady};
 
-const TOKEN: &str = "close_ready";
-/// The answer that keeps the tab: the seq the suggestion was made at.
-const KEPT: &str = "close_kept";
 /// The reporter both tokens are written under.
 const SOURCE: &str = "close-ready";
 const LABEL: &str = "close";
 const CLOSE_HINT: &str = "Close tab";
 const KEEP_HINT: &str = "Keep tab open";
-/// The reason comes from outside the app, so the row and the tooltip show a
-/// bounded part.
-const NOTE_LIMIT: usize = 120;
 const PADDING: f32 = 4.;
 /// The line is read as text, so its color keeps text contrast on every fill.
 const TEXT_RATIO: f32 = 4.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CloseReady<'a> {
-    pub(super) pane: &'a str,
-    pub(super) seq: u64,
-    note: Option<&'a str>,
+/// The row's extra line: the word, then the reason. The word is a tag, so
+/// it stays whole while a long reason is cut.
+pub(super) fn line(ready: CloseReady<'_>, theme: &Theme) -> Vec<ResolvedToken> {
+    let style = TokenStyle {
+        fg: Some(color(theme)),
+        ..TokenStyle::default()
+    };
+    let word = ResolvedToken {
+        kind: TokenKind::Tag(LABEL.into(), TextRole::Muted),
+        style: TokenStyle {
+            bold: Some(true),
+            ..style
+        },
+    };
+    let reason = ready.note().map(|note| ResolvedToken {
+        kind: TokenKind::Text(note.into(), TextRole::Muted),
+        style,
+    });
+    std::iter::once(word).chain(reason).collect()
 }
 
-impl<'a> CloseReady<'a> {
-    /// The agent's suggestion, or `None` when it has none, the suggestion is
-    /// stale or unreadable, or the tab was kept at this seq.
-    pub(super) fn of(agent: &'a ClientShellAgent) -> Option<Self> {
-        if !matches!(agent.agent_status, AgentStatus::Idle | AgentStatus::Done) {
-            return None;
-        }
-        let seq = agent.state_change_seq;
-        let kept = agent_token(agent, KEPT).and_then(seq_and_rest);
-        if kept.is_some_and(|(kept, _)| kept == seq) {
-            return None;
-        }
-        let (at, note) = seq_and_rest(agent_token(agent, TOKEN)?)?;
-        (at == seq).then_some(Self {
-            pane: &agent.pane_id,
-            seq,
-            note: (!note.is_empty()).then_some(note),
-        })
+/// `action`, then the reason in full, which the row may have cut.
+fn hint(ready: CloseReady<'_>, action: &str) -> SharedString {
+    match ready.note() {
+        Some(note) => format!("{action}\n{note}").into(),
+        None => action.to_owned().into(),
     }
-
-    /// The first suggestion among the agents in tab `tab`.
-    pub(super) fn in_tab(agents: &'a [ClientShellAgent], tab: &str) -> Option<Self> {
-        agents
-            .iter()
-            .filter(|agent| agent.tab_id == tab)
-            .find_map(Self::of)
-    }
-
-    /// The row's extra line: the word, then the reason. The word is a tag, so
-    /// it stays whole while a long reason is cut.
-    pub(super) fn line(self, theme: &Theme) -> Vec<ResolvedToken> {
-        let style = TokenStyle {
-            fg: Some(color(theme)),
-            ..TokenStyle::default()
-        };
-        let word = ResolvedToken {
-            kind: TokenKind::Tag(LABEL.into(), TextRole::Muted),
-            style: TokenStyle {
-                bold: Some(true),
-                ..style
-            },
-        };
-        let reason = self.note.map(|note| ResolvedToken {
-            kind: TokenKind::Text(bounded(note).into(), TextRole::Muted),
-            style,
-        });
-        std::iter::once(word).chain(reason).collect()
-    }
-
-    /// `action`, then the reason in full, which the row may have cut.
-    fn hint(self, action: &str) -> SharedString {
-        match self.note {
-            Some(note) => format!("{action}\n{}", bounded(note)).into(),
-            None => action.to_owned().into(),
-        }
-    }
-}
-
-/// A token value's leading seq and the text after it.
-fn seq_and_rest(value: &str) -> Option<(u64, &str)> {
-    let value = value.trim();
-    let (seq, rest) = value.split_once(' ').unwrap_or((value, ""));
-    // `u64::from_str` also takes a leading `+`, which the contract does not.
-    if seq.is_empty() || !seq.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    Some((seq.parse().ok()?, rest.trim()))
-}
-
-fn bounded(note: &str) -> String {
-    let mut text: String = note.chars().take(NOTE_LIMIT).collect();
-    if note.chars().nth(NOTE_LIMIT).is_some() {
-        text.push('\u{2026}');
-    }
-    text
 }
 
 /// The suggestion's color: the theme's green, which no other line of a tab's
@@ -160,7 +98,7 @@ impl HerdrWindow {
             format!("close-accept-{key}"),
             row_answer::CHECK,
             color(theme),
-            ready.hint(CLOSE_HINT),
+            hint(ready, CLOSE_HINT),
             size,
             theme,
         )
@@ -195,7 +133,7 @@ impl HerdrWindow {
         let theme = &self.theme;
         let color = theme.ink(theme.palette[2]);
         let (foreground, surface) = (theme.foreground, theme.surface);
-        let hint = ready.hint(CLOSE_HINT);
+        let hint = hint(ready, CLOSE_HINT);
         let selector = format!("close-ready-{key}");
         let tab = tab.to_owned();
         div()
@@ -234,7 +172,7 @@ impl HerdrWindow {
         let Some(device) = self.endpoints.get(endpoint) else {
             return;
         };
-        let (pane_id, kept) = (pane.to_owned(), format!("{KEPT}={seq}"));
+        let (pane_id, kept) = (pane.to_owned(), format!("{CLOSE_KEPT}={seq}"));
         on_device(&device.connection.target, "a close answer", move |_| {
             keep_line(&pane_id, &kept)
         });
@@ -256,7 +194,7 @@ fn keep_line(pane: &str, kept: &str) -> String {
         "--token",
         kept,
         "--clear-token",
-        TOKEN,
+        CLOSE_READY,
     ])
 }
 
