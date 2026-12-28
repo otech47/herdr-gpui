@@ -330,6 +330,7 @@ impl HerdrWindow {
     pub(crate) fn invalidate_sidebar(cx: &mut Context<Self>) -> Subscription {
         cx.observe_self(|this, cx| {
             this.attention_dirty = true;
+            this.jarvis.panel.stale = true;
             let indicators = sidebar::Indicators::new(
                 this.settings.shared.as_ref(),
                 matches!(

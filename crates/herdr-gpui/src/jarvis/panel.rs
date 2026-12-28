@@ -33,13 +33,16 @@ pub(crate) struct Panel {
     loaded: bool,
     /// What the page last heard about the window.
     told: Option<Known>,
+    /// The window was notified since `told` was read.
+    pub(crate) stale: bool,
     /// A request for the page to show.
     open: Option<String>,
     /// The keyboard moves into the page once it can take it.
     focus: bool,
 }
 
-/// What the page knows about the window it sits in.
+/// What the page knows about the window it sits in. It is read again only
+/// after the window is notified, so whatever changes it must notify.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct Known {
     theme: Colors,
@@ -310,12 +313,12 @@ impl HerdrWindow {
     fn load_jarvis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::browser::{Location, Tab, WebUrl};
         let id = TabId::JARVIS;
-        let Some(base) = self.jarvis.list().and_then(|list| list.base.clone()) else {
+        let Some(base) = self.jarvis.list().and_then(|list| list.base.as_ref()) else {
             return;
         };
         let panel = &self.jarvis.panel;
         let current = panel.asked.as_ref().is_some_and(|(asked, at)| {
-            *asked == base && (panel.loaded || at.elapsed() < LOAD_RETRY)
+            asked == base && (panel.loaded || at.elapsed() < LOAD_RETRY)
         });
         let made = self.browser.pages.contains(id);
         // A window behind others starts no page of its own.
@@ -326,7 +329,7 @@ impl HerdrWindow {
         let Some(url) = page.and_then(|page| WebUrl::try_from(page.as_str()).ok()) else {
             return;
         };
-        self.jarvis.panel.asked = Some((base, Instant::now()));
+        self.jarvis.panel.asked = Some((base.clone(), Instant::now()));
         self.jarvis.panel.loaded = false;
         let location = Location::Web { url };
         if made {
@@ -354,11 +357,13 @@ impl HerdrWindow {
 
     #[cfg(any(target_os = "macos", windows))]
     fn tell_jarvis(&mut self, cx: &mut Context<Self>) {
-        let Some(list) = self.jarvis.list().filter(|_| self.jarvis.panel.loaded) else {
+        let panel = &self.jarvis.panel;
+        let Some(list) = self.jarvis.list().filter(|_| panel.loaded && panel.stale) else {
             return;
         };
         let known = self.jarvis_known(list, cx);
         let panel = &mut self.jarvis.panel;
+        panel.stale = false;
         if panel.told.as_ref() == Some(&known) && panel.open.is_none() && !panel.focus {
             return;
         }

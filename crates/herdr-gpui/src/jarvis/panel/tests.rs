@@ -41,3 +41,39 @@ fn a_theme_file_goes_by_its_name() {
     assert_eq!(theme_name(pair, true), "Catppuccin Latte");
     assert_eq!(theme_name(pair, false), "Evening");
 }
+
+/// Needs a build that shows pages, which the panel's page is.
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContext) {
+    let base = url::Url::parse("http://jarvis.example:8787").unwrap();
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut view = crate::sidebar::layout_tests::fixture_window(window, cx);
+        view.config.theme = "Nord".into();
+        view.config.jarvis = vec![base.clone()];
+        view.jarvis.hold(crate::jarvis::List {
+            base: Some(base.clone()),
+            ..Default::default()
+        });
+        view.jarvis.panel.ask(base);
+        view.jarvis_loaded("http://jarvis.example:8787/panel/", cx);
+        view
+    });
+    let told = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.poll_jarvis_panel(window, cx);
+                let told = view.jarvis.panel.told.as_ref();
+                told.map(|known| known.theme.name.clone())
+            })
+        })
+    };
+    assert_eq!(told(cx).as_deref(), Some("Nord"));
+    view.update(cx, |view, _| view.config.theme = "Dracula".into());
+    assert_eq!(told(cx).as_deref(), Some("Nord"));
+    view.update(cx, |_, cx| cx.notify());
+    assert_eq!(told(cx).as_deref(), Some("Dracula"));
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_jarvis("busy", window, cx)));
+    told(cx);
+    view.read_with(cx, |view, _| assert_eq!(view.jarvis.panel.open, None));
+}
