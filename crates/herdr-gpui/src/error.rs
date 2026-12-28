@@ -681,6 +681,18 @@ pub enum Error {
     UnknownLinkIcon(String),
     #[error("[[links]] must list at most {0} entries")]
     TooManyLinks(usize),
+    #[error("jarvis: {0:?} must be an http:// or https:// address")]
+    JarvisUrl(String),
+    #[error("jarvis: urls must list at most {0} addresses")]
+    TooManyJarvisUrls(usize),
+    #[error("No Jarvis address is set.")]
+    JarvisUnset,
+    #[error("The Jarvis address cannot be extended.")]
+    JarvisPath(#[source] url::ParseError),
+    #[error("Jarvis did not answer: {0}")]
+    JarvisNetwork(#[source] Box<ureq::Error>),
+    #[error("Jarvis gave an answer this build cannot read: {0}")]
+    JarvisAnswer(#[source] serde_json::Error),
     #[error(
         "pane_keys: {0:?} needs a cmd, ctrl, alt, or fn modifier so typing still reaches the terminal"
     )]

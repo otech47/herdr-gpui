@@ -7,6 +7,7 @@ mod close_ready;
 mod control;
 mod host_row;
 mod hover;
+mod jarvis;
 mod layout;
 mod layouts;
 mod metrics;

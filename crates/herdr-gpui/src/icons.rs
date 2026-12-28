@@ -164,6 +164,7 @@ impl AssetSource for Icons {
             "icons/refresh.svg" => include_bytes!("../../../assets/icons/refresh.svg"),
             "icons/chart.svg" => include_bytes!("../../../assets/icons/chart.svg"),
             "icons/pulse.svg" => include_bytes!("../../../assets/icons/pulse.svg"),
+            "icons/jarvis.svg" => include_bytes!("../../../assets/icons/jarvis.svg"),
             "icons/cpu.svg" => include_bytes!("../../../assets/icons/cpu.svg"),
             "icons/memory.svg" => include_bytes!("../../../assets/icons/memory.svg"),
             "icons/lock.svg" => include_bytes!("../../../assets/icons/lock.svg"),
@@ -222,6 +223,7 @@ impl AssetSource for Icons {
             "icons/refresh.svg",
             "icons/chart.svg",
             "icons/pulse.svg",
+            "icons/jarvis.svg",
             "icons/cpu.svg",
             "icons/memory.svg",
             "icons/lock.svg",
@@ -278,7 +280,7 @@ mod tests {
         assert!(Icons.load("unknown.svg").unwrap().is_none());
         assert_eq!(
             Icons.list("icons/").unwrap().len(),
-            42 + AgentIcon::ALL.len() + crate::usage::icon_paths().count()
+            43 + AgentIcon::ALL.len() + crate::usage::icon_paths().count()
         );
     }
 

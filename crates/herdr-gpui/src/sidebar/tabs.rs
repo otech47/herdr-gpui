@@ -6,7 +6,9 @@
 use super::{
     cell::{AgentRow, Cell, RowContext, RowData, RowLayout},
     close_ready::CloseReady,
-    control, label_text,
+    control,
+    jarvis::Shown,
+    label_text,
     layout::{Compact, SidebarLook},
     row::first_agent_line_fits,
     row_answer,
@@ -207,9 +209,17 @@ impl HerdrWindow {
             // Either offered line ends in a check and a cross.
             let answered = request.is_some() || own && ready.is_some();
             let answer = answered.then(|| row_answer::trailing(&context));
+            // A tab working on a request to Jarvis opens the conversation.
+            let request_id = member
+                .is_none_or(|member| member.first)
+                .then(|| self.jarvis_request_of(row.endpoint, &row.tab.tab_id))
+                .flatten()
+                .map(|request| request.id.clone());
+            let asked = request_id.map(|id| (trailing.beside(&context), id));
+            let last = asked.as_ref().map_or(&trailing, |(slot, _)| slot);
             let tab_cx = answer
                 .as_ref()
-                .map_or(&trailing, |answer| trailing.wider(answer))
+                .map_or(last, |answer| last.wider(answer))
                 .context(&context);
             let mut line = tab_line(
                 member.map_or(name.as_str(), |m| m.provider),
@@ -283,7 +293,7 @@ impl HerdrWindow {
                         look.row_fill(selected, true, theme),
                     );
                     let pending = self.title_refresh_pending(row.endpoint, agent);
-                    let slot = trailing.left_of(&context);
+                    let slot = last.left_of(&context);
                     slot.place(self.title_refresh_button(
                         &format!("tab-{id}"),
                         row.endpoint,
@@ -294,6 +304,10 @@ impl HerdrWindow {
                         cx,
                     ))
                 });
+            let conversation = asked.as_ref().map(|(slot, request)| {
+                let key = format!("tab-{endpoint_id}-{id}");
+                slot.place(self.jarvis_button(&key, request, Shown::Always, slot.size, cx))
+            });
             let element = Cell::new(
                 rows,
                 RowData::Agent(AgentRow {
@@ -325,6 +339,7 @@ impl HerdrWindow {
             .when_some(close, |row, close| row.child(close))
             .when_some(answer, |row, answer| row.child(answer))
             .when_some(refresh, |row, refresh| row.child(refresh))
+            .when_some(conversation, |row, button| row.child(button))
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))
             .when_some(model, |row, model| {
                 row.tooltip(model)

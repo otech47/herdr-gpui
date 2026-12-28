@@ -9,6 +9,7 @@ use crate::{
 };
 mod files;
 mod fonts;
+mod jarvis;
 mod layout;
 mod links;
 mod new_tab;
@@ -118,6 +119,8 @@ pub struct Config {
     pub(crate) launchers: Vec<Launcher>,
     /// The `[[links]]` buttons beside the sidebar toggle, in file order.
     pub(crate) links: Vec<Link>,
+    /// Where `[jarvis]` says the user's requests are read, first choice first.
+    pub(crate) jarvis: Vec<url::Url>,
     /// The prompt a new tab opens with. Without it a new tab opens at once.
     pub(crate) new_tab: Option<NewTab>,
     pub palette: crate::palette::PaletteConfig,
@@ -406,6 +409,7 @@ impl Default for Config {
             devices: BTreeMap::new(),
             launchers: Vec::new(),
             links: Vec::new(),
+            jarvis: Vec::new(),
             new_tab: None,
             unknown_keys: Vec::new(),
             palette: crate::palette::PaletteConfig::default(),
@@ -453,6 +457,7 @@ struct Settings {
     devices: BTreeMap<String, DeviceSettings>,
     launchers: Vec<LauncherSettings>,
     links: Vec<links::LinkSettings>,
+    jarvis: jarvis::JarvisSettings,
     new_tab: Option<new_tab::NewTabSettings>,
     palette: crate::palette::PaletteConfig,
 }
@@ -734,6 +739,7 @@ impl Config {
         config.devices = settings.devices;
         config.launchers = launchers(settings.launchers, &config.keybindings)?;
         config.links = links::links(settings.links)?;
+        config.jarvis = jarvis::urls(settings.jarvis)?;
         config.new_tab = new_tab::new_tab(settings.new_tab)?;
         settings.palette.validate()?;
         config.palette = settings.palette;

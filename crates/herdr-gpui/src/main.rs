@@ -45,6 +45,7 @@ mod herdr_settings;
 mod icons;
 mod input;
 mod integrations;
+mod jarvis;
 mod keymap;
 mod launcher;
 mod lenient;

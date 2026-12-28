@@ -36,11 +36,17 @@ fn damaged_sections_lose_only_themselves() {
     let directory = TestDirectory::new();
     let path = directory.0.join("preferences.json");
     for (collapsed, expected) in [
-        (r#"["tabs", "sideways", 3, null]"#, [false, true, false]),
-        (r#""spaces""#, [false, false, false]),
-        ("null", [false, false, false]),
-        ("{}", [false, false, false]),
-        (r#"["agents", "agents", "spaces"]"#, [true, false, true]),
+        (
+            r#"["tabs", "sideways", 3, null]"#,
+            [false, false, true, false],
+        ),
+        (r#""spaces""#, [false; 4]),
+        ("null", [false; 4]),
+        ("{}", [false; 4]),
+        (
+            r#"["agents", "agents", "spaces"]"#,
+            [true, false, false, true],
+        ),
     ] {
         fs::write(
             &path,
@@ -77,4 +83,23 @@ fn damaged_sections_lose_only_themselves() {
         .unwrap();
         assert_eq!(read_chrome(&path).unwrap(), Chrome::default(), "{height}");
     }
+}
+
+#[core::prelude::v1::test]
+fn the_jarvis_section_is_off_until_turned_on() {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("preferences.json");
+    for (stored, shown) in [("{}", false), (r#"{"sidebar_jarvis": "yes"}"#, false)] {
+        fs::write(&path, stored).unwrap();
+        assert_eq!(read_chrome(&path).unwrap().jarvis, shown, "{stored}");
+    }
+    let mut collapsed = Collapsed::default();
+    collapsed.toggle(Section::Jarvis);
+    let chrome = Chrome {
+        jarvis: true,
+        collapsed,
+        ..Chrome::default()
+    };
+    write_chrome(&path, chrome).unwrap();
+    assert_eq!(read_chrome(&path).unwrap(), chrome);
 }

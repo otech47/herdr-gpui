@@ -18,17 +18,19 @@ pub use herdr_board::AgentSort;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Spaces,
+    Jarvis,
     Tabs,
     Agents,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Spaces, Self::Tabs, Self::Agents];
+    pub const ALL: [Self; 4] = [Self::Spaces, Self::Jarvis, Self::Tabs, Self::Agents];
 
     /// The header label, and the stored spelling.
     pub fn name(self) -> &'static str {
         match self {
             Self::Spaces => "spaces",
+            Self::Jarvis => "jarvis",
             Self::Tabs => "tabs",
             Self::Agents => "agents",
         }
@@ -43,6 +45,7 @@ impl Section {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Collapsed {
     spaces: bool,
+    jarvis: bool,
     tabs: bool,
     agents: bool,
 }
@@ -51,6 +54,7 @@ impl Collapsed {
     pub fn is(self, section: Section) -> bool {
         match section {
             Section::Spaces => self.spaces,
+            Section::Jarvis => self.jarvis,
             Section::Tabs => self.tabs,
             Section::Agents => self.agents,
         }
@@ -59,6 +63,7 @@ impl Collapsed {
     pub fn toggle(&mut self, section: Section) {
         let flag = match section {
             Section::Spaces => &mut self.spaces,
+            Section::Jarvis => &mut self.jarvis,
             Section::Tabs => &mut self.tabs,
             Section::Agents => &mut self.agents,
         };
@@ -193,6 +198,8 @@ pub struct Chrome {
     pub tabs_view: TabsView,
     /// How the tabs list orders them.
     pub tabs_sort: TabsSort,
+    /// Whether the Jarvis section is on.
+    pub jarvis: bool,
 }
 
 /// Asynchronous, endpoint-local preferences. Dropping lets the worker drain queued
@@ -375,6 +382,10 @@ fn read_chrome(path: &Path) -> crate::Result<Chrome> {
         spaces_height,
         tabs_view: TabsView::parse(object.get("sidebar_tabs_view")).unwrap_or_default(),
         tabs_sort: TabsSort::parse(object.get("sidebar_tabs_sort")).unwrap_or_default(),
+        jarvis: object
+            .get("sidebar_jarvis")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true),
     })
 }
 
@@ -420,6 +431,7 @@ fn write_chrome(path: &Path, chrome: Chrome) -> crate::Result<()> {
                     .filter(|height| height.is_finite() && *height > 0.0),
                 "sidebar_tabs_view": chrome.tabs_view.name(),
                 "sidebar_tabs_sort": chrome.tabs_sort.name(),
+                "sidebar_jarvis": chrome.jarvis,
             }),
         )?;
         file.write_all(b"\n")?;

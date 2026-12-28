@@ -37,6 +37,8 @@ mod host_groups;
 #[cfg(test)]
 mod host_load;
 #[cfg(test)]
+mod jarvis;
+#[cfg(test)]
 mod layouts;
 #[cfg(test)]
 mod listening_ports;
@@ -485,6 +487,7 @@ pub(crate) fn fixture_window(window: &mut Window, cx: &mut Context<HerdrWindow>)
         pr_actions: Default::default(),
         usage: Default::default(),
         system_load: Default::default(),
+        jarvis: Default::default(),
         checkpoints: Default::default(),
         port_forwards: Default::default(),
         listening_ports: Default::default(),

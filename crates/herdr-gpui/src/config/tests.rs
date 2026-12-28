@@ -7,6 +7,7 @@ mod device_screens;
 mod discovery;
 mod fonts;
 mod github;
+mod jarvis;
 mod keybindings;
 mod launchers;
 mod links;

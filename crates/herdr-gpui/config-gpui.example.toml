@@ -248,6 +248,13 @@ project_roots = []
 # url = "http://127.0.0.1:7477"
 # icon = "pulse"
 
+# Requests to a Jarvis server in the sidebar. With an address here the titlebar
+# gets a button that shows or hides the section. It is hidden at first, and
+# nothing is read while it is hidden. List the addresses in the order to ask
+# them, up to four.
+# [jarvis]
+# urls = ["http://jarvis.example:8787"]
+
 # Preferences offers a searchable picker for all four families together or each row.
 # Platform default removes the local family override; fallback cascades remain active.
 [sidebar]

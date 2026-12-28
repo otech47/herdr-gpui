@@ -54,6 +54,16 @@ impl Trailing {
         }
     }
 
+    /// A square control just left of this one that always shows, so it keeps
+    /// its own room next to this one's.
+    pub(super) fn beside(&self, cx: &RowContext<'_>) -> Self {
+        let left = self.left_of(cx);
+        Self {
+            reserve: self.reserve + left.width + cx.look.density.gap() / 2.,
+            ..left
+        }
+    }
+
     /// Whichever of `self` and `other` takes more room from the label.
     pub(super) fn wider<'t>(&'t self, other: &'t Self) -> &'t Self {
         if other.reserve > self.reserve {

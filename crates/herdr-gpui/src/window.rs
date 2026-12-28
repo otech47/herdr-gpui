@@ -213,6 +213,7 @@ pub(crate) struct HerdrWindow {
     pub(crate) pr_actions: crate::pr_actions::Actions,
     pub(crate) usage: crate::usage::Usage,
     pub(crate) system_load: crate::system_load::SystemLoad,
+    pub(crate) jarvis: crate::jarvis::Jarvis,
     /// Snapshots of checkouts taken at agent turns, and the dialog listing them.
     pub(crate) checkpoints: crate::checkpoint::Checkpoints,
     /// Remote ports forwarded to this machine; they end with the window.
@@ -396,6 +397,7 @@ impl HerdrWindow {
             self.sidebar_spaces_height = chrome.spaces_height;
             self.sidebar_tabs_view = chrome.tabs_view;
             self.sidebar_tabs_sort = chrome.tabs_sort;
+            self.jarvis.shown = chrome.jarvis;
         }
         if self.notes_width.chosen().is_none() {
             self.notes_width.restore(chrome.notes_width);
@@ -529,6 +531,9 @@ impl HerdrWindow {
         if self.update_system_load(&watched_hosts) {
             cx.notify();
         }
+        if self.jarvis.poll(&self.config.jarvis) {
+            cx.notify();
+        }
         self.update_checkpoints(cx);
         self.update_port_forwards(cx);
         if self.update_listening_ports(&watched_hosts) {
@@ -587,6 +592,7 @@ impl HerdrWindow {
     /// CPU and memory are sampled for every enabled host.
     fn release_monitors(&mut self) {
         self.system_load.release();
+        self.jarvis.release();
         self.listening_ports.release();
         self.monitoring.release();
         self.agent_models.release();
@@ -858,6 +864,7 @@ impl HerdrWindow {
             pr_actions: Default::default(),
             usage: crate::usage::Usage::shared(cx),
             system_load: crate::system_load::SystemLoad::shared(cx),
+            jarvis: crate::jarvis::Jarvis::shared(cx),
             checkpoints: Default::default(),
             port_forwards: Default::default(),
             listening_ports: crate::listening_ports::ListeningPorts::shared(cx),

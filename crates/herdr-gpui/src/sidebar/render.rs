@@ -623,6 +623,15 @@ impl HerdrWindow {
                     })),
             );
         }
+        let jarvis_cx = RowContext {
+            indicators,
+            font,
+            theme,
+            look,
+            width,
+            host: None,
+        };
+        let jarvis = self.jarvis_section(rows, &jarvis_cx, window, cx);
         let footer = self.spaces_footer(font, look, content_x, cx);
         let top_controls = self.top_controls(cx);
         div()
@@ -685,6 +694,7 @@ impl HerdrWindow {
                     ))
                 },
             )
+            .children(jarvis)
             .when(sidebar_tabs, |sidebar| {
                 sidebar.child(
                     div()

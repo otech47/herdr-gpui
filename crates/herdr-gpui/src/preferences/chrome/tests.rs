@@ -56,6 +56,7 @@ fn roundtrip_and_reset_drain_after_drop() {
             spaces_height: None,
             tabs_view: TabsView::default(),
             tabs_sort: TabsSort::default(),
+            jarvis: false,
         });
     }
     let worker = preferences.worker.take().unwrap();
@@ -75,6 +76,7 @@ fn roundtrip_and_reset_drain_after_drop() {
             spaces_height: None,
             tabs_view: TabsView::default(),
             tabs_sort: TabsSort::default(),
+            jarvis: false,
         }
     );
     preferences.save(Chrome::default());
@@ -101,6 +103,7 @@ fn only_a_toggled_sort_is_stored_and_older_files_migrate() {
         spaces_height: None,
         tabs_view: TabsView::default(),
         tabs_sort: TabsSort::default(),
+        jarvis: false,
     };
     for (json, expected) in [
         // A file from before the sort existed follows the daemon.
@@ -177,6 +180,7 @@ fn drop_does_not_wait_for_blocked_worker_and_queued_saves_still_drain() {
             spaces_height: None,
             tabs_view: TabsView::default(),
             tabs_sort: TabsSort::default(),
+            jarvis: false,
         },
         Chrome {
             sidebar_width: Some(400.),
@@ -188,6 +192,7 @@ fn drop_does_not_wait_for_blocked_worker_and_queued_saves_still_drain() {
             spaces_height: None,
             tabs_view: TabsView::default(),
             tabs_sort: TabsSort::default(),
+            jarvis: false,
         },
         Chrome::default(),
     ];
@@ -248,6 +253,7 @@ fn malformed_and_invalid_widths_fall_back_to_default() {
                     spaces_height: None,
                     tabs_view: TabsView::default(),
                     tabs_sort: TabsSort::default(),
+                    jarvis: false,
                 }
             )
             .is_err()
@@ -263,6 +269,7 @@ fn malformed_and_invalid_widths_fall_back_to_default() {
         spaces_height: None,
         tabs_view: TabsView::default(),
         tabs_sort: TabsSort::default(),
+        jarvis: false,
     };
     write_chrome(&path, chrome).unwrap();
     assert_eq!(read_chrome(&path).unwrap(), chrome);
@@ -283,6 +290,7 @@ fn invalid_sidebar_splits_preserve_other_preferences() {
         spaces_height: None,
         tabs_view: TabsView::default(),
         tabs_sort: TabsSort::default(),
+        jarvis: false,
     };
     for split in [
         "null", "0", "-1", "0.099", "0.901", "1e100", "1e-100", "\"0.5\"", "true", "[]", "{}",
@@ -331,6 +339,7 @@ fn sidebar_split_roundtrips_including_boundaries_and_reset() {
             spaces_height: None,
             tabs_view: TabsView::default(),
             tabs_sort: TabsSort::default(),
+            jarvis: false,
         };
         write_chrome(&path, chrome).unwrap();
         let stored: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
