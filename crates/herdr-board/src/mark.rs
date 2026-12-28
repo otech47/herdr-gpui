@@ -1,7 +1,9 @@
 //! The state a row shows. Status comes from the daemon's snapshot, never from
 //! guessing at terminal output.
 
+use crate::Color;
 use herdr_protocol::AgentStatus;
+use serde::{Deserialize, Serialize};
 
 /// The daemon's status, or what the daemon cannot see: that the agent's plan
 /// is used up, which a client reads from the host's usage, or that an idle
@@ -43,6 +45,39 @@ impl Mark {
             Self::Monitoring => 6,
         }
     }
+
+    /// Upstream draws status from its own palette, defaulting to Catppuccin
+    /// Mocha, and never from the terminal's ANSI colors. Matching those
+    /// literals keeps a dot the same color in every client whatever terminal
+    /// theme is loaded, where ANSI slots would drift: Xcode Dark paints its
+    /// cyan purple. Limited takes Mocha's overlay1 gray.
+    pub fn style(self) -> MarkStyle {
+        let (color, filled) = match self {
+            Self::Status(AgentStatus::Working) => (0xf9e2af, true),
+            Self::Status(AgentStatus::Blocked) => (0xf38ba8, true),
+            Self::Status(AgentStatus::Done) => (0x94e2d5, true),
+            Self::Status(AgentStatus::Idle) => (0xa6e3a1, false),
+            Self::Status(AgentStatus::Unknown) => (0x6c7086, true),
+            Self::Limited => (0x7f849c, true),
+            Self::Monitoring => (0x89b4fa, false),
+        };
+        MarkStyle {
+            color: Color(color),
+            filled,
+            small: self == Self::Status(AgentStatus::Unknown),
+        }
+    }
+}
+
+/// How a mark's dot is drawn. A client moves the color only as far as its
+/// own background needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkStyle {
+    pub color: Color,
+    /// A disc rather than a ring.
+    pub filled: bool,
+    /// Less than half as wide as the other dots.
+    pub small: bool,
 }
 
 /// Attention first, then the most recent change, as upstream orders it.

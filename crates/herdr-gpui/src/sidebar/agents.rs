@@ -134,12 +134,7 @@ pub(super) fn status_mark(
     bold: bool,
 ) -> Div {
     let mark = mark.into();
-    // Upstream dots: working/blocked/done filled, idle hollow, unknown a small dot.
-    let (diameter, filled) = match mark {
-        Mark::Status(AgentStatus::Unknown) => (STATUS_DOT_UNKNOWN, true),
-        Mark::Status(AgentStatus::Idle) | Mark::Monitoring => (STATUS_WIDTH, false),
-        _ => (STATUS_WIDTH, true),
-    };
+    let (diameter, filled) = dot(mark);
     let symbol = indicators.style == IndicatorStyle::Symbols;
     let height = if symbol {
         line_height(font)
@@ -175,23 +170,23 @@ pub(super) fn status_mark(
         })
 }
 
-/// Upstream draws status from its own palette, defaulting to Catppuccin Mocha,
-/// and never from the terminal's ANSI colors. Matching those literals keeps a
-/// dot the same color in both clients whatever terminal theme is loaded, where
-/// ANSI slots would drift: Xcode Dark paints its cyan purple. Mocha's pastels
-/// vanish on light chrome, so [`Theme::ink`] darkens them there, keeping hue.
-/// Limited takes Mocha's overlay1 gray.
-pub(super) fn status_style(mark: impl Into<Mark>, theme: &Theme) -> (f32, bool, u32) {
-    let (diameter, filled, color) = match mark.into() {
-        Mark::Status(AgentStatus::Working) => (STATUS_WIDTH, true, 0xf9e2af),
-        Mark::Status(AgentStatus::Blocked) => (STATUS_WIDTH, true, 0xf38ba8),
-        Mark::Status(AgentStatus::Done) => (STATUS_WIDTH, true, 0x94e2d5),
-        Mark::Status(AgentStatus::Idle) => (STATUS_WIDTH, false, 0xa6e3a1),
-        Mark::Status(AgentStatus::Unknown) => (STATUS_DOT_UNKNOWN, true, 0x6c7086),
-        Mark::Limited => (STATUS_WIDTH, true, 0x7f849c),
-        Mark::Monitoring => (STATUS_WIDTH, false, 0x89b4fa),
+/// A dot's diameter, and whether it is filled.
+fn dot(mark: Mark) -> (f32, bool) {
+    let style = mark.style();
+    let diameter = if style.small {
+        STATUS_DOT_UNKNOWN
+    } else {
+        STATUS_WIDTH
     };
-    (diameter, filled, theme.ink(color))
+    (diameter, style.filled)
+}
+
+/// The mark's pastel vanishes on light chrome, so [`Theme::ink`] darkens it
+/// there, keeping hue.
+pub(super) fn status_style(mark: impl Into<Mark>, theme: &Theme) -> (f32, bool, u32) {
+    let mark = mark.into();
+    let (diameter, filled) = dot(mark);
+    (diameter, filled, theme.ink(mark.style().color.0))
 }
 
 /// The agent's icon color: its own hue, or the limited gray once its plan is used up.

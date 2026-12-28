@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 mod agents;
 mod attention;
 mod board;
+mod color;
 mod hierarchy;
 mod offers;
 mod tabs;

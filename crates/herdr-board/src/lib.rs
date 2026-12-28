@@ -7,6 +7,7 @@
 mod agents;
 mod attention;
 mod board;
+mod color;
 mod error;
 mod mark;
 mod offers;
@@ -28,8 +29,9 @@ pub use board::{
     AgentLabel, Board, Device, DeviceInput, DeviceStatus, Gauge, RowRef, Space, TabRow, UsageInput,
     UsageRow, WaitingRow, build, settle,
 };
+pub use color::Color;
 pub use error::{Error, Result};
-pub use mark::{Mark, status_priority, status_symbol, status_text};
+pub use mark::{Mark, MarkStyle, status_priority, status_symbol, status_text};
 pub use offers::{CLOSE_KEPT, CLOSE_READY, CloseReady, TitleRequest};
 pub use tabs::{
     ListedTab, Source, TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, accepted_title, agent_token,
