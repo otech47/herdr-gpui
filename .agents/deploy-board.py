@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build herdr-board-server from this checkout and run it on the Macs that serve Jarvis, which read the board.
+"""Build herdr-board-server from this checkout and run it on the Macs that serve Jarvis.
 
 usage: python3 .agents/deploy-board.py [--check] [--force] [--owner SESSION]
 
