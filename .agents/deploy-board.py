@@ -20,7 +20,8 @@ LABEL = "dev.oscar.herdr.board"
 PORT = 7480
 INSTALLED = ".local/bin/herdr-board-server"
 DEPLOYED = "Library/Application Support/jarvis/board-server.commit"
-BOARD_CODE = ("crates/herdr-board", "crates/herdr-board-server", "crates/herdr-client", "crates/herdr-protocol", "Cargo.lock")
+BOARD_CODE = ("crates/herdr-board", "crates/herdr-board-server", "crates/herdr-client", "crates/herdr-protocol",
+              "assets/icons/agent-*.svg", "Cargo.lock")
 # cargo on the Studio's PATH ignores rust-toolchain.toml
 TOOLCHAIN = Path.home() / ".rustup/toolchains/1.96.1-aarch64-apple-darwin/bin"
 BINARY = REPO / "target/release/herdr-board-server"

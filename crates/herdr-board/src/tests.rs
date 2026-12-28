@@ -8,6 +8,7 @@ mod attention;
 mod board;
 mod color;
 mod hierarchy;
+mod icons;
 mod offers;
 mod tabs;
 mod usage;

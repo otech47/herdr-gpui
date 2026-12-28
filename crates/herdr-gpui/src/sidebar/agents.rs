@@ -200,7 +200,7 @@ pub(super) fn icon_tint(
     if mark == Mark::Limited {
         indicators.color(mark)
     } else {
-        icon.color(text, theme)
+        crate::icons::agent_color(icon, text, theme)
     }
 }
 

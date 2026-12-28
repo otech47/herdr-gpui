@@ -102,7 +102,7 @@ fn a_limited_agent_icon_takes_the_limited_gray_over_its_own_hue() {
         ] {
             assert_eq!(
                 icon_tint(icon, text, Mark::Status(status), indicators, &theme),
-                icon.color(text, &theme)
+                crate::icons::agent_color(icon, text, &theme)
             );
         }
     }

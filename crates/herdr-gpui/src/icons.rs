@@ -1,90 +1,14 @@
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
 
+pub(crate) use herdr_board::AgentIcon;
+
 pub(super) struct Icons;
 
-/// Declares each agent mark once: its variant, Herdr's canonical
-/// `agent_label` identity, and the embedded asset named after that identity.
-macro_rules! agent_icons {
-    ($($variant:ident => $label:literal,)+) => {
-        /// Canonical daemon identities, independent of editable display names.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub(crate) enum AgentIcon {
-            $($variant,)+
-            Generic,
-        }
-
-        impl AgentIcon {
-            pub(crate) const ALL: &[Self] = &[$(Self::$variant,)+ Self::Generic];
-
-            pub(crate) fn from_identity(identity: Option<&str>) -> Self {
-                match identity {
-                    $(Some($label) => Self::$variant,)+
-                    _ => Self::Generic,
-                }
-            }
-
-            pub(crate) fn path(self) -> &'static str {
-                match self {
-                    $(Self::$variant => concat!("icons/agent-", $label, ".svg"),)+
-                    Self::Generic => "icons/agent-generic.svg",
-                }
-            }
-
-            fn bytes(self) -> &'static [u8] {
-                match self {
-                    $(Self::$variant => include_bytes!(concat!(
-                        "../../../assets/icons/agent-", $label, ".svg"
-                    )),)+
-                    Self::Generic => include_bytes!("../../../assets/icons/agent-generic.svg"),
-                }
-            }
-        }
-    };
-}
-
-// Keyed on Herdr's `src/detect/mod.rs` `agent_label`, in its declaration order.
-agent_icons! {
-    Pi => "pi",
-    Claude => "claude",
-    Codex => "codex",
-    Gemini => "gemini",
-    Cursor => "cursor",
-    Devin => "devin",
-    Antigravity => "agy",
-    Cline => "cline",
-    Omp => "omp",
-    Mastracode => "mastracode",
-    OpenCode => "opencode",
-    Copilot => "copilot",
-    Kimi => "kimi",
-    Kiro => "kiro",
-    Droid => "droid",
-    Amp => "amp",
-    Grok => "grok",
-    Hermes => "hermes",
-    Kilo => "kilo",
-    Qodercli => "qodercli",
-    Qwen => "qwen",
-    Letta => "letta",
-    Maki => "maki",
-    Muse => "muse",
-}
-
-impl AgentIcon {
-    pub(crate) fn hue(self) -> Option<u32> {
-        match self {
-            Self::Claude => Some(0xd97757),
-            Self::Codex => Some(0x10a37f),
-            Self::Kimi => Some(0x4c8dff),
-            Self::Cursor => Some(0x9d8cff),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn color(self, text: u32, theme: &crate::config::Theme) -> u32 {
-        self.hue().map_or(text, |hue| theme.ink(hue))
-    }
+/// The icon's own hue made readable on the theme, or `text` for an icon
+/// without one.
+pub(crate) fn agent_color(icon: AgentIcon, text: u32, theme: &crate::config::Theme) -> u32 {
+    icon.hue().map_or(text, |hue| theme.ink(hue))
 }
 
 /// Shared working-tree marker, distinct from the daemon's activity dots.
@@ -134,7 +58,7 @@ pub(super) fn teleported(theme: &crate::config::Theme, size: f32) -> gpui::Div {
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if let Some(icon) = AgentIcon::ALL.iter().find(|icon| icon.path() == path) {
-            return Ok(Some(Cow::Borrowed(icon.bytes())));
+            return Ok(Some(Cow::Borrowed(icon.svg().as_bytes())));
         }
         let bytes: &'static [u8] = match path {
             "icons/devices.svg" => include_bytes!("../../../assets/icons/devices.svg"),
@@ -284,51 +208,17 @@ mod tests {
         );
     }
 
-    /// Herdr's `agent_label` values, copied from `src/detect/mod.rs` at
-    /// herdrdev/herdr 65e35a38. Update this list when Herdr adds an agent.
-    const HERDR_AGENT_LABELS: [&str; 24] = [
-        "pi",
-        "claude",
-        "codex",
-        "gemini",
-        "cursor",
-        "devin",
-        "agy",
-        "cline",
-        "omp",
-        "mastracode",
-        "opencode",
-        "copilot",
-        "kimi",
-        "kiro",
-        "droid",
-        "amp",
-        "grok",
-        "hermes",
-        "kilo",
-        "qodercli",
-        "qwen",
-        "letta",
-        "maki",
-        "muse",
-    ];
-
     #[test]
-    fn every_herdr_agent_label_has_its_own_embedded_mark() {
+    fn every_agent_icon_is_an_embedded_asset() {
         let listed = Icons.list("icons/agent-").unwrap();
-        let mut seen = Vec::new();
-        for label in HERDR_AGENT_LABELS {
-            let icon = AgentIcon::from_identity(Some(label));
-            assert_ne!(icon, AgentIcon::Generic, "{label}");
-            assert_eq!(icon.path(), format!("icons/agent-{label}.svg"));
-            assert!(Icons.load(icon.path()).unwrap().is_some(), "{label}");
-            assert!(listed.iter().any(|path| path == icon.path()), "{label}");
-            assert!(!seen.contains(&icon), "{label}");
-            seen.push(icon);
-        }
-        // No marks for labels Herdr does not emit, beyond the fallback.
-        assert_eq!(AgentIcon::ALL.len(), HERDR_AGENT_LABELS.len() + 1);
         assert_eq!(listed.len(), AgentIcon::ALL.len());
+        for icon in AgentIcon::ALL {
+            assert!(listed.iter().any(|path| path == icon.path()), "{icon:?}");
+            assert_eq!(
+                Icons.load(icon.path()).unwrap().as_deref(),
+                Some(icon.svg().as_bytes())
+            );
+        }
     }
 
     #[test]
@@ -345,7 +235,7 @@ mod tests {
                 let theme = Theme::builtin(name).unwrap().with_contrast(contrast);
                 let colors: Vec<u32> = hued
                     .iter()
-                    .map(|icon| icon.color(theme.muted, &theme))
+                    .map(|icon| agent_color(*icon, theme.muted, &theme))
                     .collect();
                 for (index, color) in colors.iter().enumerate() {
                     // high contrast can push several hues to the same pole on
@@ -363,24 +253,12 @@ mod tests {
                         );
                     }
                 }
-                assert_eq!(AgentIcon::Generic.color(theme.muted, &theme), theme.muted);
-                assert_eq!(AgentIcon::Gemini.color(0x123456, &theme), 0x123456);
+                assert_eq!(
+                    agent_color(AgentIcon::Generic, theme.muted, &theme),
+                    theme.muted
+                );
+                assert_eq!(agent_color(AgentIcon::Gemini, 0x123456, &theme), 0x123456);
             }
         }
-    }
-
-    #[test]
-    fn unknown_or_display_identities_use_the_generic_mark() {
-        for identity in [
-            Some("future-agent"),
-            Some("Claude Code"),
-            Some("kiro-cli"),
-            Some("antigravity"),
-            Some(""),
-            None,
-        ] {
-            assert_eq!(AgentIcon::from_identity(identity), AgentIcon::Generic);
-        }
-        assert!(Icons.load(AgentIcon::Generic.path()).unwrap().is_some());
     }
 }

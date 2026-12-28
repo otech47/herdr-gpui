@@ -9,6 +9,7 @@ mod attention;
 mod board;
 mod color;
 mod error;
+mod icons;
 mod mark;
 mod offers;
 mod tabs;
@@ -31,6 +32,7 @@ pub use board::{
 };
 pub use color::Color;
 pub use error::{Error, Result};
+pub use icons::AgentIcon;
 pub use mark::{Mark, MarkStyle, status_priority, status_symbol, status_text};
 pub use offers::{CLOSE_KEPT, CLOSE_READY, CloseReady, TitleRequest};
 pub use tabs::{
