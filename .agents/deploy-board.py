@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and deploy herdr-board-server to the Macs that serve Jarvis, skipping any already current.
+"""Deploy the board server to the Macs that serve Jarvis, skipping any already current.
 
 usage: python3 .agents/deploy-board.py [--check] [--force] [--owner SESSION]
 
@@ -37,7 +37,7 @@ def here():
 
 
 def on(mac, command, timeout=30, **options):
-    """A shell command in the account's home folder on `mac`, over ssh unless this is that Mac."""
+    """A shell command in the account's home folder on `mac`."""
     name, target = MACS[mac]
     if name == here():
         # a login shell finds the launchctl and ssh that work while macOS refuses its services to new programs
