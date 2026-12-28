@@ -110,6 +110,19 @@ fn each_offer_is_a_line_and_the_close_comes_first() {
 }
 
 #[test]
+fn the_longest_title_an_agent_can_ask_for_is_whole() {
+    // A daemon cuts the value of a token to 80 characters.
+    let title = "x".repeat(80);
+    assert_eq!(
+        row(&done(&[("title_request", &title)])),
+        [
+            first(Some("claude"), "worktree cleanup"),
+            rename(&title, "p-t1"),
+        ]
+    );
+}
+
+#[test]
 fn a_button_names_the_pane_that_made_the_offer() {
     let mut snapshot = done(&[]);
     let mut second = done(&[("close_ready", "7"), ("title_request", "Nightly")]).agents;
