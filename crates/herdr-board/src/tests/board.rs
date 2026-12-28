@@ -304,6 +304,38 @@ fn usage_rows_carry_two_gauges_and_whether_the_plan_is_used_up() {
 }
 
 #[test]
+fn the_board_carries_an_icon_for_each_agent_it_names_and_no_other() {
+    let mut local = local();
+    local.agents[1].agent = Some("future-agent".into());
+    let board = build(
+        &[input("local", "Local", &local)],
+        &AttentionLedger::default(),
+        daemon_mark,
+        &[UsageInput {
+            device_id: "local",
+            agent: "kimi",
+            name: "Kimi",
+            windows: &[],
+        }],
+    );
+    let icons: Vec<(&str, &AgentStyle)> = board
+        .agents
+        .iter()
+        .map(|(kind, style)| (kind.as_str(), style))
+        .collect();
+    assert_eq!(
+        icons,
+        [
+            ("", &AgentIcon::Generic.style()),
+            ("claude", &AgentIcon::Claude.style()),
+            // Herdr can report an agent before it has an icon here.
+            ("future-agent", &AgentIcon::Generic.style()),
+            ("kimi", &AgentIcon::Kimi.style()),
+        ]
+    );
+}
+
+#[test]
 fn the_json_shape_is_the_contract() {
     let (local, mini) = (local(), mini());
     let mut board = built(&[
@@ -320,8 +352,10 @@ fn the_json_shape_is_the_contract() {
     assert_eq!(
         keys(&json),
         [
+            "agents",
             "attention",
             "devices",
+            "marks",
             "revision",
             "usage",
             "version",
@@ -356,9 +390,28 @@ fn the_json_shape_is_the_contract() {
             "state_text": "needs approval",
             "symbol": "\u{d7}",
             "attention_rank": 0,
-            "focused": false
+            "focused": false,
+            "lines": [[
+                { "part": "dot", "mark": "blocked" },
+                { "part": "icon", "agent": "codex" },
+                { "part": "text", "role": "title", "text": "review the patch" }
+            ]]
         })
     );
+    assert_eq!(
+        json["marks"],
+        serde_json::json!({
+            "blocked": { "color": "#f38ba8", "filled": true, "small": false },
+            "limited": { "color": "#7f849c", "filled": true, "small": false },
+            "working": { "color": "#f9e2af", "filled": true, "small": false },
+            "done": { "color": "#94e2d5", "filled": true, "small": false },
+            "monitoring": { "color": "#89b4fa", "filled": false, "small": false },
+            "idle": { "color": "#a6e3a1", "filled": false, "small": false },
+            "unknown": { "color": "#6c7086", "filled": true, "small": true }
+        })
+    );
+    assert_eq!(json["agents"]["claude"]["color"], "#d97757");
+    assert_eq!(json["agents"][""]["color"], serde_json::Value::Null);
     assert_eq!(
         json["attention"][0],
         serde_json::json!({ "device_id": "local", "tab_id": "t3" })

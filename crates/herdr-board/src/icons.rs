@@ -1,5 +1,9 @@
 //! Each agent's icon and color, by the identity the daemon reports.
 
+use crate::Color;
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+
 /// Declares each agent mark once: its variant, Herdr's canonical
 /// `agent_label` identity, and the embedded asset named after that identity.
 macro_rules! agent_icons {
@@ -82,4 +86,20 @@ impl AgentIcon {
             _ => None,
         }
     }
+
+    pub fn style(self) -> AgentStyle {
+        AgentStyle {
+            color: self.hue().map(Color),
+            svg: Cow::Borrowed(self.svg()),
+        }
+    }
+}
+
+/// How an agent's icon is drawn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStyle {
+    /// `None` is the color of the text beside the icon.
+    pub color: Option<Color>,
+    /// The SVG file, drawn in `currentColor`.
+    pub svg: Cow<'static, str>,
 }

@@ -50,6 +50,14 @@ Every answer closes its connection. Long polls and streams are limited to 64 at 
 {
   "version": 1,
   "revision": 1794300000123,
+  "marks": {
+    "blocked": { "color": "#f38ba8", "filled": true, "small": false },
+    "...": "..."
+  },
+  "agents": {
+    "claude": { "color": "#d97757", "svg": "<svg ...>...</svg>" },
+    "": { "color": null, "svg": "<svg ...>...</svg>" }
+  },
   "devices": [
     {
       "id": "local",
@@ -79,7 +87,14 @@ Every answer closes its connection. Long polls and streams are limited to 64 at 
               "state_text": "needs approval",
               "symbol": "×",
               "attention_rank": 0,
-              "focused": false
+              "focused": false,
+              "lines": [
+                [
+                  { "part": "dot", "mark": "blocked" },
+                  { "part": "icon", "agent": "claude" },
+                  { "part": "text", "role": "title", "text": "Fix the sidebar width" }
+                ]
+              ]
             }
           ]
         }
@@ -98,6 +113,8 @@ Every answer closes its connection. Long polls and streams are limited to 64 at 
 | --- | --- |
 | `version` | The contract's version, `1`. Refuse a version you do not know. |
 | `revision` | A number that grows each time anything else in the board changes. It never falls, also across a server restart. It does not start at 1 and its steps are not always 1. It fits a double exactly. |
+| `marks` | How to draw the dot of each state, by the state's word. |
+| `agents` | The icon of each agent kind the board names, and under the empty name the icon of a tab with no agent. |
 | `devices` | Every device, in a fixed order. The server's own machine is first. |
 | `attention` | A reference to every tab row on every device, the row that most wants attention first. Draw this order for a list sorted by attention. |
 | `waiting` | The rows whose agent is blocked on an answer, the latest to start waiting first. Each has the full row and a `place` tag. |
@@ -143,8 +160,39 @@ Every answer closes its connection. Long polls and streams are limited to 64 at 
 | `symbol` | The one-character mark the terminal client shows for the state. |
 | `attention_rank` | The row's urgency, lowest first: `0` blocked, `1` limited, `2` working, `3` done, `4` monitoring, `5` idle, `6` unknown. |
 | `focused` | The tab in front within its space. |
+| `lines` | The row as the desktop sidebar draws it, described under "The lines of a row". |
 
-`title`, `label`, `detail`, `state_text` and `place` are terminal text. Control characters are removed and each is cut to 200 characters. Treat them as plain text, never as markup.
+`title`, `label`, `detail`, `state_text`, `place` and the texts in `lines` are terminal text. Control characters are removed and each is cut to 200 characters. Treat them as plain text, never as markup.
+
+### The lines of a row
+
+`lines` is a list of lines, each a list of parts in drawing order. A client that draws them shows the same row as the desktop sidebar. The first line is the tab. Each further line is something its agent offers and ends in the buttons that answer it.
+
+| `part` | Other fields | What to draw |
+| --- | --- | --- |
+| `dot` | `mark` | The state's dot, as `marks` describes it. |
+| `icon` | `agent` | The icon in `agents` under this kind, or under the empty name when it is `null`. |
+| `text` | `role`, `text` | The text, cut when the line has no room for it. |
+| `tag` | `role`, `text` | A short text that stays whole. |
+| `button` | `action`, `label`, `pane_id`, `offer` | A button at the end of the line. `label` says what it does. |
+
+`role` is `title`, `close` for a suggestion to close the tab, or `rename` for a title the agent asks for. When you do not know a part, show its `text` if it has one.
+
+What only one client knows is not in the lines. The sidebar adds the number that cmd-1 to cmd-9 count the row by, a close button, a page count and the device's name.
+
+A mark in `marks` has a `color`, is `filled` as a disc or drawn as a ring, and is `small` when it is less than half as wide as the others. An icon in `agents` has the `svg` file, drawn in `currentColor`, and a `color`. A `null` color is that of the text beside it. The colors are those of Herdr's own palette. Adjust one that is hard to read on your background.
+
+### Answering an offer
+
+The server answers nothing itself. A client carries out a button on the row's device, through the daemon's API or the `herdr` command of the same name.
+
+| `action` | What to do |
+| --- | --- |
+| `close_accept` | Ask the user, then `tab.close` the row's `id`. |
+| `close_dismiss` | `pane.report_metadata` on the button's `pane_id` with the source `close-ready`. Set the token `close_kept` to the button's `offer` and clear `close_ready`. |
+| `title_accept`, `title_dismiss` | `pane.report_metadata` on the button's `pane_id` with the source `session-title`. Set the token `title_answer` to `accept` or `reject`. |
+
+The board a user looks at can be older than the tab. Before you carry out a button, read the agent in `pane_id` again and refuse when it no longer makes the same `offer`. For a close, `offer` is the agent's `state_change_seq`, which its `close_ready` token starts with. For a title it is the value of the `title_request` token. It is there to compare, not to show.
 
 ### Waiting row
 

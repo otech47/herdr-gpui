@@ -9,6 +9,7 @@ mod board;
 mod color;
 mod hierarchy;
 mod icons;
+mod lines;
 mod offers;
 mod tabs;
 mod usage;

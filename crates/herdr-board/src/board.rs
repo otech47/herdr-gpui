@@ -3,17 +3,15 @@
 //! the usage gauges. Plain data, so it crosses a process boundary as JSON.
 
 use crate::{
-    AttentionLedger, ListedTab, Mark, Result, Sighting, Source, agent_name, attention_rank,
-    safe_text, state_label, status_priority, status_symbol, status_text, tab_agent, tab_title,
+    AgentIcon, AgentStyle, AttentionLedger, CloseReady, Line, ListedTab, Mark, MarkStyle, Result,
+    Sighting, Source, TitleRequest, agent_name, attention_rank, safe_text, state_label,
+    status_priority, status_symbol, status_text, tab_agent, tab_lines, tab_title, text::TEXT_LIMIT,
     usage, waiting_elsewhere, waiting_place, workspace_entries, workspace_label,
     workspace_label_by_id,
 };
 use herdr_protocol::{AgentStatus, ClientShellAgent, ClientShellSnapshot, ClientShellTab};
 use serde::{Deserialize, Serialize};
-use std::{cmp::Reverse, time::UNIX_EPOCH};
-
-/// Titles and labels are untrusted terminal text, bounded before they leave.
-const TEXT_LIMIT: usize = 200;
+use std::{cmp::Reverse, collections::BTreeMap, time::UNIX_EPOCH};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Board {
@@ -21,6 +19,11 @@ pub struct Board {
     pub version: u32,
     /// Grows each time anything else in the board changes, and never falls.
     pub revision: u64,
+    /// How the dot of each state is drawn, by the word in [`TabRow::state`].
+    pub marks: BTreeMap<String, MarkStyle>,
+    /// The icon of each agent kind on the board, and under an empty name the
+    /// icon of a tab with no agent.
+    pub agents: BTreeMap<String, AgentStyle>,
     pub devices: Vec<Device>,
     /// Every tab row across the devices, the one that most wants attention first.
     pub attention: Vec<RowRef>,
@@ -86,6 +89,8 @@ pub struct TabRow {
     /// Where the row sorts by attention, the lowest first.
     pub attention_rank: u8,
     pub focused: bool,
+    /// The row as every client draws it.
+    pub lines: Vec<Line>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,14 +280,34 @@ pub fn build(
         })
         .collect();
 
+    let usage: Vec<UsageRow> = usage.iter().map(usage_row).collect();
     Board {
         version: Board::VERSION,
         revision: 0,
+        marks: Mark::ALL
+            .map(|mark| (status_text(mark).to_owned(), mark.style()))
+            .into(),
+        agents: agent_styles(&board_devices, &usage),
         devices: board_devices,
         attention: ordered.into_iter().map(|(.., row)| row).collect(),
         waiting,
-        usage: usage.iter().map(usage_row).collect(),
+        usage,
     }
+}
+
+/// Only the agents a client has to draw, as the files are most of the bytes
+/// it would fetch.
+fn agent_styles(devices: &[Device], usage: &[UsageRow]) -> BTreeMap<String, AgentStyle> {
+    let rows = devices
+        .iter()
+        .flat_map(|device| &device.spaces)
+        .flat_map(|space| &space.tabs)
+        .filter_map(|tab| tab.agent.as_ref()?.id.as_deref());
+    rows.chain(usage.iter().map(|row| row.agent.as_str()))
+        .map(|kind| (kind, AgentIcon::from_identity(Some(kind))))
+        .chain([("", AgentIcon::Generic)])
+        .map(|(kind, icon)| (kind.to_owned(), icon.style()))
+        .collect()
 }
 
 fn tab_row(
@@ -293,6 +318,8 @@ fn tab_row(
     rank: u8,
 ) -> TabRow {
     let tab = listed.tab;
+    let agents = &listed.snapshot.agents;
+    let title = tab_title(tab, listed.snapshot);
     let pane = agent
         .map(|agent| agent.pane_id.clone())
         .or_else(|| tab_pane(listed.snapshot, &tab.tab_id));
@@ -304,7 +331,7 @@ fn tab_row(
         terminal_id: pane.clone(),
         pane_id: pane,
         number: tab.number,
-        title: safe_text(&tab_title(tab, listed.snapshot), TEXT_LIMIT),
+        title: safe_text(&title, TEXT_LIMIT),
         agent: agent.map(|agent| AgentLabel {
             id: agent.agent.as_deref().map(|id| safe_text(id, TEXT_LIMIT)),
             name: safe_text(agent_name(agent), TEXT_LIMIT),
@@ -317,6 +344,13 @@ fn tab_row(
         symbol: status_symbol(mark).to_owned(),
         attention_rank: rank,
         focused: tab.focused,
+        lines: tab_lines(
+            mark,
+            agent.and_then(|agent| agent.agent.as_deref()),
+            &title,
+            CloseReady::in_tab(agents, &tab.tab_id),
+            TitleRequest::in_tab(agents, &tab.tab_id),
+        ),
     }
 }
 

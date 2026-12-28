@@ -8,11 +8,13 @@ use serde::{Deserialize, Serialize};
 /// The daemon's status, or what the daemon cannot see: that the agent's plan
 /// is used up, which a client reads from the host's usage, or that an idle
 /// agent left a shell running, which it reads from the host's processes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mark {
-    Status(AgentStatus),
     Limited,
     Monitoring,
+    #[serde(untagged)]
+    Status(AgentStatus),
 }
 
 impl From<AgentStatus> for Mark {

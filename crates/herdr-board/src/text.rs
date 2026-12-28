@@ -1,6 +1,9 @@
 //! Display text taken from daemon metadata: the first value that says
 //! something, and untrusted labels bounded and stripped before they are shown.
 
+/// Titles and labels are untrusted terminal text, bounded before they leave.
+pub(crate) const TEXT_LIMIT: usize = 200;
+
 pub fn first_text<'a>(
     values: impl IntoIterator<Item = Option<&'a str>>,
     fallback: &'a str,

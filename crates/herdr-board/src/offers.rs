@@ -22,6 +22,11 @@ pub struct CloseReady<'a> {
 }
 
 impl<'a> CloseReady<'a> {
+    /// The word that stands for a suggestion on a row or a pill.
+    pub const WORD: &'static str = "close";
+    /// The label of the button that takes it.
+    pub const ACCEPT: &'static str = "Close tab";
+
     /// The agent's suggestion, or `None` when it has none, the suggestion is
     /// stale or unreadable, or the tab was kept at this seq.
     pub fn of(agent: &'a ClientShellAgent) -> Option<Self> {
