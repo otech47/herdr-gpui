@@ -156,7 +156,6 @@ pub(super) fn status_mark(
         })
 }
 
-/// A dot's diameter, and whether it is filled.
 fn dot(mark: Mark) -> (f32, bool) {
     let style = mark.style();
     let diameter = if style.small {

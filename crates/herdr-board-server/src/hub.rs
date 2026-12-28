@@ -1,8 +1,12 @@
 //! The board as last published, and what each device last said.
 
 use crate::{Result, devices::Endpoint};
-use herdr_board::{AttentionLedger, Board, DeviceInput, Mark, Source};
-use herdr_client::protocol::ClientShellSnapshot;
+use herdr_board::{AttentionLedger, Board, DeviceInput, Mark, Seen, Source, tab_agent};
+use herdr_client::{
+    PaneOwner,
+    monitoring::Watchers,
+    protocol::{AgentStatus, ClientShellAgent, ClientShellSnapshot},
+};
 use std::{
     mem,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -16,6 +20,15 @@ pub(crate) struct Link {
     pub(crate) connecting: bool,
     pub(crate) detail: Option<String>,
     pub(crate) snapshot: Option<Arc<ClientShellSnapshot>>,
+    pub(crate) watchers: Watchers,
+}
+
+/// An agent whose mark its host's processes can change, from one state change
+/// to the next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Waiting {
+    pub(crate) tab: String,
+    pub(crate) state_change_seq: u64,
 }
 
 /// A board ready to send.
@@ -51,8 +64,20 @@ struct State {
 struct Device {
     endpoint: Endpoint,
     hops: Vec<String>,
+    panes: PaneOwner,
     serial: u64,
     link: Link,
+}
+
+impl Device {
+    fn mark(&self, agent: Option<&ClientShellAgent>, status: AgentStatus) -> Mark {
+        let watchers = &self.link.watchers;
+        Mark::of(agent, status, |agent, kind| Seen {
+            stopped: watchers.stopped(&self.panes, &agent.tab_id),
+            used_up: false,
+            watching: watchers.watching(&self.panes, &agent.tab_id, kind),
+        })
+    }
 }
 
 impl Hub {
@@ -112,6 +137,7 @@ impl Hub {
             });
             devices.push(Device {
                 hops: endpoint.route.hops(),
+                panes: endpoint.route.pane_owner(),
                 endpoint,
                 serial,
                 link: Link::default(),
@@ -147,6 +173,35 @@ impl Hub {
         };
         change(&mut known.link);
         self.republish(&mut state)
+    }
+
+    /// The agents of `device` that need its host's processes listed. Empty
+    /// while the device is not connected.
+    pub(crate) fn waiting(&self, device: &Followed) -> Vec<Waiting> {
+        let state = self.lock();
+        let snapshot = state
+            .devices
+            .iter()
+            .find(|known| known.serial == device.serial)
+            .and_then(|known| known.link.snapshot.as_deref());
+        let Some(snapshot) = snapshot else {
+            return Vec::new();
+        };
+        let waiting = snapshot.tabs.iter().filter_map(|tab| {
+            let agent = tab_agent(snapshot, &tab.tab_id)?;
+            let mark = |found| {
+                Mark::of(Some(agent), tab.agent_status, |_, _| Seen {
+                    stopped: found,
+                    used_up: false,
+                    watching: found,
+                })
+            };
+            (mark(true) != mark(false)).then(|| Waiting {
+                tab: tab.tab_id.clone(),
+                state_change_seq: agent.state_change_seq,
+            })
+        });
+        waiting.collect()
     }
 
     /// The board once its revision passes `after`, or `None` when `wait`
@@ -203,9 +258,11 @@ impl State {
             })
             .collect();
         let sources: Vec<Source<'_>> = inputs.iter().map(|input| input.source).collect();
-        // Only the daemon's own status is known here: used-up plans and
-        // monitored shells are the desktop app's to detect.
-        let mark = |_: usize, _: Option<&_>, status| Mark::Status(status);
+        let mark = |device: usize, agent: Option<&ClientShellAgent>, status| {
+            self.devices
+                .get(device)
+                .map_or(Mark::Status(status), |device| device.mark(agent, status))
+        };
         herdr_board::settle(&sources, &mut self.ledger, mark, |_, _| false);
         herdr_board::build(&inputs, &self.ledger, mark, &[])
     }

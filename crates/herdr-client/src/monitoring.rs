@@ -1,6 +1,6 @@
-//! What a host's processes say of the agents in its tabs: which left a shell
-//! running, and which Claude session stopped on a usage limit. One step of a
-//! [`crate::HostShell`] lists them, and its text is read here.
+//! Finds agents in a host's tabs that left a shell running or stopped on a
+//! usage limit. One step of a [`crate::HostShell`] lists the host's
+//! processes, and its text is read here.
 //!
 //! Herdr exports `HERDR_TAB_ID` into every pane it starts, and whatever the
 //! pane's agent runs inherits it, so a process's environment names its tab
@@ -34,9 +34,8 @@ const MAX_DEPTH: usize = 64;
 /// pass; macOS has `ps -E`, which prints each environment after its command.
 /// An argument holding a newline spreads a process over several `ps` lines,
 /// so a line is a new process only when it opens with two numbers.
-/// Then `L <pid>` for each Claude process whose session's last exchange is
-/// a usage-limit error with a reset still to come, found through the session
-/// file Claude keeps per process and the tail of that session's transcript.
+/// Then `L <pid>` for each Claude process whose session ended on a
+/// usage-limit error with a reset still to come.
 /// An error that names no reset is the service asking to slow down.
 /// The step runs in a long-lived shell, so it must not `exit`.
 pub const COMMAND: &str = r#"PATH="$PATH:/usr/sbin:/sbin"
@@ -157,9 +156,8 @@ impl Watchers {
     }
 }
 
-/// Whether a process named `name` is the agent the daemon labels `agent`.
-/// Cursor's executable is `agent`; a label may be followed by a suffix, as
-/// `cursor-agent` and `claude-code` are.
+/// Matches `agent` exactly or with a `-suffix` or `.exe`; Cursor's binary is
+/// `agent`.
 fn runs(agent: &str, name: &str) -> bool {
     let name = name.strip_suffix(".exe").unwrap_or(name);
     name == agent

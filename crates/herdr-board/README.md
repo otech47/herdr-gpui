@@ -8,7 +8,7 @@ The session board is the list of agent sessions a Herdr client draws: every devi
 2. Call `settle` with an `AttentionLedger` you keep between calls. The ledger remembers when each tab entered its place, which is what orders rows of equal urgency.
 3. Call `build` to get a `Board`. Set `Board::revision` yourself before you publish it.
 
-Both calls take a `mark` function. It turns a tab's daemon status into the `Mark` to show, so a caller that knows more than the daemon can say so. The desktop app marks a tab `limited` when its plan is used up and `monitoring` when a shell is left running. A caller without that knowledge returns `Mark::Status(status)`.
+Both calls take a `mark` function. It turns a tab's daemon status into the `Mark` to show, so a caller that knows more than the daemon can say so. `Mark::of` decides it from what the caller has seen of the agent: that its session stopped on a usage limit, that its plan is used up, or that it left a shell running. The desktop app and `herdr-board-server` both call it, so one reading gives one mark. A caller that has seen nothing returns `Mark::Status(status)`.
 
 The functions `build` is made of are public too: `listed_tabs`, `sort_by_attention`, `waiting_elsewhere`, `tab_title`, `workspace_entries` and the rest. A client that draws its own list uses those and skips `Board`.
 
@@ -28,6 +28,8 @@ The server keeps the saved devices it last read in `herdr/board-server/saved-dev
 A device saved on another machine is named by that machine's SSH configuration. The server connects to it directly when its own configuration takes the same target to the same user, host and port. Otherwise it connects through the machine that saved it. The `route` of the device says which.
 
 It attaches to a daemon the way the app does, as a client whose surface is inactive. It receives snapshots, never takes part in sizing a terminal, and cannot send input. It reconnects on its own, waiting at most 30 seconds between attempts.
+
+A daemon does not know that an agent left a shell running, or that a Claude session stopped on a usage limit. The server reads both from the processes of the device's machine, which it lists through a shell there, over SSH for a remote device. It lists them when an agent begins to wait, 5 seconds later, and then after pauses that double up to a minute. It lists nothing while every agent is busy. A shell that ends without waking its agent, or a limit that resets, can therefore keep its mark for up to a minute.
 
 It listens on `127.0.0.1` only and authenticates nobody. A request whose `Host` header names anything but `127.0.0.1` or `localhost` gets `403`. Put a proxy that authenticates callers in front of it to reach it from another machine, and have the proxy send a loopback `Host`.
 

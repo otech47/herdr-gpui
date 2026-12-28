@@ -3,6 +3,7 @@
 use crate::{
     devices::Endpoint,
     hub::{Followed, Hub, Link},
+    monitoring,
 };
 use herdr_client::ClientEvent;
 use std::{sync::Arc, thread, time::Duration};
@@ -27,6 +28,7 @@ pub(crate) fn follow(hub: &Arc<Hub>, endpoints: Vec<Endpoint>) {
         if !device.endpoint.enabled {
             continue;
         }
+        monitoring::watch(hub.clone(), device.clone());
         let hub = hub.clone();
         thread::spawn(move || {
             let mut retry = FIRST_RETRY;

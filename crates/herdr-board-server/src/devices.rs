@@ -2,7 +2,9 @@
 //! those saved in the Herdr app here and on each named device.
 
 use crate::{args::Args, feed, hub::Hub};
-use herdr_client::{Client, ConnectOptions, ConnectTarget, Destination, SavedHost};
+use herdr_client::{
+    Client, ConnectOptions, ConnectTarget, Destination, HostShell, PaneOwner, SavedHost,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -63,22 +65,43 @@ impl Route {
     pub(crate) fn connect(&self) -> herdr_client::Result<Client> {
         let options = ConnectOptions::default();
         match self {
-            Self::Local => {
-                herdr_client::connect_with_surface_active(ConnectTarget::Local, options, false)
+            Self::Local | Self::Ssh { .. } => {
+                herdr_client::connect_with_surface_active(self.daemon(), options, false)
             }
-            Self::Ssh { target, session } => herdr_client::connect_with_surface_active(
-                ConnectTarget::Ssh {
-                    target: target.clone(),
-                    session: session.clone(),
-                },
-                options,
-                false,
-            ),
             Self::Through {
                 gateway,
                 target,
                 session,
             } => herdr_client::connect_through(gateway, target, session, options, false),
+        }
+    }
+
+    /// A shell on the machine the daemon runs on.
+    pub(crate) fn shell(&self) -> herdr_client::Result<HostShell> {
+        match self {
+            Self::Local => HostShell::local(),
+            Self::Ssh { target, .. } => HostShell::connect(target),
+            Self::Through {
+                gateway, target, ..
+            } => HostShell::connect_through(gateway, target),
+        }
+    }
+
+    /// Which of that machine's panes are the daemon's.
+    pub(crate) fn pane_owner(&self) -> PaneOwner {
+        PaneOwner::from(&self.daemon())
+    }
+
+    fn daemon(&self) -> ConnectTarget {
+        match self {
+            Self::Local => ConnectTarget::Local,
+            Self::Ssh { target, session }
+            | Self::Through {
+                target, session, ..
+            } => ConnectTarget::Ssh {
+                target: target.clone(),
+                session: session.clone(),
+            },
         }
     }
 }

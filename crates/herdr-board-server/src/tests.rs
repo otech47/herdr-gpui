@@ -5,7 +5,7 @@ use crate::{
     devices::{Endpoint, Route},
     hub::{Followed, Hub},
 };
-use herdr_client::protocol::ClientShellSnapshot;
+use herdr_client::protocol::{ClientShellAgent, ClientShellSnapshot, ClientShellTab};
 use std::sync::Arc;
 
 mod args;
@@ -13,6 +13,7 @@ mod busy;
 mod devices;
 mod http;
 mod hub;
+mod monitoring;
 
 fn endpoint(id: &str) -> Endpoint {
     Endpoint {
@@ -45,6 +46,28 @@ fn snapshot(status: &str) -> Arc<ClientShellSnapshot> {
     Arc::new(snapshot)
 }
 
+/// One space with a tab `t0`, `t1` and so on for each agent, given by its
+/// kind, state and last state change.
+fn agents(agents: &[(&str, &str, u64)]) -> Arc<ClientShellSnapshot> {
+    let mut snapshot = ClientShellSnapshot::clone(&snapshot("idle"));
+    let tab = snapshot.tabs.remove(0);
+    for (index, (kind, status, seq)) in agents.iter().enumerate() {
+        let agent: ClientShellAgent = serde_json::from_value(serde_json::json!({
+            "pane_id": format!("p{index}"), "workspace_id": "w0", "tab_id": format!("t{index}"),
+            "agent": kind, "agent_status": status, "state_change_seq": seq,
+            "state_labels": [], "tokens": [], "focused": false
+        }))
+        .unwrap();
+        snapshot.tabs.push(ClientShellTab {
+            tab_id: agent.tab_id.clone(),
+            agent_status: agent.agent_status,
+            ..tab.clone()
+        });
+        snapshot.agents.push(agent);
+    }
+    Arc::new(snapshot)
+}
+
 /// A hub following `devices`, which publishes revision 7.
 fn hub(devices: &[&str]) -> (Hub, Vec<Followed>) {
     let hub = Hub::starting_at(6).unwrap();
@@ -55,9 +78,13 @@ fn hub(devices: &[&str]) -> (Hub, Vec<Followed>) {
 }
 
 fn connect(hub: &Hub, device: &Followed, status: &str) {
+    report(hub, device, snapshot(status));
+}
+
+fn report(hub: &Hub, device: &Followed, snapshot: Arc<ClientShellSnapshot>) {
     hub.update(device, |link| {
         link.connected = true;
-        link.snapshot = Some(snapshot(status));
+        link.snapshot = Some(snapshot);
     })
     .unwrap();
 }

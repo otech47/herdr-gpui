@@ -89,11 +89,8 @@ impl Mark {
         }
     }
 
-    /// Upstream draws status from its own palette, defaulting to Catppuccin
-    /// Mocha, and never from the terminal's ANSI colors. Matching those
-    /// literals keeps a dot the same color in every client whatever terminal
-    /// theme is loaded, where ANSI slots would drift: Xcode Dark paints its
-    /// cyan purple. Limited takes Mocha's overlay1 gray.
+    /// Matches Catppuccin Mocha, as Herdr's terminal client does, not ANSI
+    /// colors, so dots keep one color in every terminal theme.
     pub fn style(self) -> MarkStyle {
         let (color, filled) = match self {
             Self::Status(AgentStatus::Working) => (0xf9e2af, true),

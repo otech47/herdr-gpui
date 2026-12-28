@@ -7,6 +7,7 @@ mod error;
 mod feed;
 mod http;
 mod hub;
+mod monitoring;
 #[cfg(test)]
 mod tests;
 
