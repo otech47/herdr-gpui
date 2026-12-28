@@ -1,12 +1,10 @@
 //! The check and the cross that answer a line a tab's row offers: a new title
-//! or a close suggestion. Both pairs take the same room and the same shape,
-//! and each answer is written on the device that runs the tab.
+//! or a close suggestion. Both pairs take the same room and the same shape.
 
 use super::{TitleAnswer, cell::RowContext, close_ready, tabs::lines::TabLine, trailing::Trailing};
-use crate::{HerdrWindow, close_modal::Suggestion, config::Theme, teleport::Host};
+use crate::{HerdrWindow, close_modal::Suggestion, config::Theme};
 use gpui::{prelude::*, *};
 use herdr_board::{Action, Button};
-use herdr_client::ConnectTarget;
 
 const CHECK: &str = "icons/check.svg";
 const CROSS: &str = "icons/close.svg";
@@ -126,34 +124,4 @@ fn button(
             .into()
         })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-}
-
-/// Runs the script `body` builds on the device behind `target`, off the UI
-/// thread. `what` names the job in the log when it fails.
-pub(super) fn on_device(
-    target: &ConnectTarget,
-    what: &'static str,
-    body: impl FnOnce(&Host) -> String + Send + 'static,
-) {
-    if cfg!(test) {
-        return;
-    }
-    let host = match Host::new(target) {
-        Ok(host) => host,
-        Err(error) => {
-            tracing::warn!(category = "row-answer", %error, "cannot reach the device for {what}");
-            return;
-        }
-    };
-    let spawned = std::thread::Builder::new()
-        .name("herdr-row-answer".into())
-        .spawn(move || {
-            let cancelled = std::sync::atomic::AtomicBool::new(false);
-            if let Err(error) = host.capture(&body(&host), &cancelled) {
-                tracing::warn!(category = "row-answer", %error, "could not run {what}");
-            }
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(category = "row-answer", %error, "could not start {what}");
-    }
 }

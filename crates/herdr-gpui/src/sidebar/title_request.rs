@@ -6,11 +6,14 @@
 //! The refresh icon on a hovered Claude tab has the session-title script on
 //! the session's Mac name the session, and offers that name the same way.
 
-use super::{layout::ROW_GROUP, row_answer::on_device};
+use super::{
+    device_answer::{on_device, shows, while_offered},
+    layout::ROW_GROUP,
+};
 use crate::{HerdrWindow, teleport::Host};
 use gpui::{prelude::*, *};
 use herdr_board::{TITLE_ANSWER, TITLE_REFRESH, TITLE_REQUEST, TitleRequest, agent_token};
-use herdr_client::{ConnectTarget, protocol::ClientShellAgent, shell_quote};
+use herdr_client::{protocol::ClientShellAgent, shell_quote};
 
 /// The reporter the hook writes under, so it can clear the answer too.
 const SOURCE: &str = "session-title";
@@ -128,9 +131,9 @@ impl HerdrWindow {
             return;
         };
         let pane_id = pane.to_owned();
-        on_device(&device.connection.target, "a title refresh", move |host| {
-            refresh_line(&pane_id, host.session())
-        });
+        let target = &device.connection.target;
+        let line = move |host: &Host| refresh_line(&pane_id, host.session());
+        on_device(target, "a title refresh", line, cx).detach();
         self.title_refreshes.insert(
             (device.id.clone(), pane.to_owned()),
             std::time::Instant::now(),
@@ -146,36 +149,36 @@ impl HerdrWindow {
         answer: Answer,
         cx: &mut Context<Self>,
     ) {
-        let Some(device) = self.endpoints.get(endpoint) else {
-            return;
-        };
-        send(
-            &device.connection.target,
+        let script = while_offered(pane, &stands(title), &answer_line(pane, answer));
+        self.answer_on_device(
+            endpoint,
             pane,
-            &format!("{TITLE_ANSWER}={}", answer.word()),
-        );
-        self.title_answers.insert(
-            (device.id.clone(), pane.to_owned()),
+            script,
+            |this| &mut this.title_answers,
             (title.to_owned(), answer),
+            cx,
         );
-        cx.notify();
     }
 }
 
-/// Writes `token`, `name=value`, on the pane, on the device that runs it.
-fn send(target: &ConnectTarget, pane: &str, token: &str) {
-    let (pane, token) = (pane.to_owned(), token.to_owned());
-    on_device(target, "a title answer", move |_| {
-        Host::herdr_line(&[
-            "pane",
-            "report-metadata",
-            &pane,
-            "--source",
-            SOURCE,
-            "--token",
-            &token,
-        ])
-    });
+/// Whether the agent on the device still asks for `title`, with no answer yet.
+fn stands(title: &str) -> String {
+    let title = serde_json::Value::from(title);
+    let asked = shows(&format!("\"{TITLE_REQUEST}\":{title}"));
+    let answered = shows(&format!("\"{TITLE_ANSWER}\":"));
+    format!("{asked} && ! {answered}")
+}
+
+fn answer_line(pane: &str, answer: Answer) -> String {
+    Host::herdr_line(&[
+        "pane",
+        "report-metadata",
+        pane,
+        "--source",
+        SOURCE,
+        "--token",
+        &format!("{TITLE_ANSWER}={}", answer.word()),
+    ])
 }
 
 /// The script line that has the device's session-title script name the
@@ -192,6 +195,34 @@ fn refresh_line(pane: &str, session: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_title_is_answered_only_while_the_agent_asks_for_it() {
+        use super::{Answer, answer_line, stands};
+        use crate::sidebar::device_answer::{tests::FakeDevice, while_offered};
+        use serde_json::json;
+        let title = r#"Fix "it's" \ a * [z] née"#;
+        for (tokens, answered) in [
+            (json!({"title_request": title}), true),
+            (json!({"title_request": format!("{title} again")}), false),
+            (json!({"title_request": "Another name"}), false),
+            (
+                json!({"title_request": title, "title_answer": "reject"}),
+                false,
+            ),
+            (json!({}), false),
+        ] {
+            let device = FakeDevice::new(7, tokens.clone());
+            let line = answer_line("p0", Answer::Accept);
+            let script = while_offered("p0", &stands(title), &line);
+            assert!(device.run(&script).is_some());
+            let written = "pane report-metadata p0 --source session-title \
+                           --token title_answer=accept\n";
+            let expected = answered.then_some(written);
+            assert_eq!(device.reported().as_deref(), expected, "{tokens}");
+        }
+    }
+
     #[test]
     fn the_refresh_line_names_the_pane_and_the_herdr_session() {
         let line = super::refresh_line("w2:p6", Some("work"));

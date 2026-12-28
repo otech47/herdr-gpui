@@ -28,6 +28,8 @@ mod board_sample;
 mod close_ready;
 #[cfg(test)]
 mod configured_rows;
+#[cfg(all(test, unix))]
+mod device_answer;
 #[cfg(test)]
 mod device_footer;
 #[cfg(test)]

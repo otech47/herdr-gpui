@@ -4,7 +4,11 @@
 //! reason, a check that asks to close the tab and a cross that keeps it. The
 //! agents list shows the same suggestion as a pill.
 
-use super::{glyph_width, label_text, row::TAG_SCALE, row_answer::on_device};
+use super::{
+    device_answer::{shows, while_offered},
+    glyph_width, label_text,
+    row::TAG_SCALE,
+};
 use crate::{
     HerdrWindow,
     close_modal::Suggestion,
@@ -101,10 +105,8 @@ impl HerdrWindow {
             }))
     }
 
-    /// Records that the tab stays open despite `offer`, on the device and
-    /// here, and withdraws the suggestion. The record lasts until the agent's
-    /// next turn, so whoever suggested the close does not ask again before
-    /// then.
+    /// Withdraws the suggestion `offer`. It stays withdrawn until the agent's
+    /// next turn.
     pub(super) fn keep_tab_open(
         &mut self,
         endpoint: usize,
@@ -112,22 +114,28 @@ impl HerdrWindow {
         offer: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(device) = self.endpoints.get(endpoint) else {
-            return;
-        };
-        let (pane_id, kept) = (pane.to_owned(), format!("{CLOSE_KEPT}={offer}"));
-        on_device(&device.connection.target, "a close answer", move |_| {
-            keep_line(&pane_id, &kept)
-        });
-        self.close_kept
-            .insert((device.id.clone(), pane.to_owned()), offer.to_owned());
-        cx.notify();
+        let script = while_offered(pane, &stands(offer), &keep_line(pane, offer));
+        self.answer_on_device(
+            endpoint,
+            pane,
+            script,
+            |this| &mut this.close_kept,
+            offer.to_owned(),
+            cx,
+        );
     }
 }
 
-/// The script line that writes the kept answer `kept`, `name=value`, on
-/// `pane` and clears the suggestion it answers.
-fn keep_line(pane: &str, kept: &str) -> String {
+/// Whether the suggestion stands on the device: the token is still there,
+/// with or without a reason, and the agent's state has not changed since.
+fn stands(offer: &str) -> String {
+    let state = shows(&format!("\"state_change_seq\":{offer},"));
+    let reason = shows(&format!("\"{CLOSE_READY}\":\"{offer} "));
+    let bare = shows(&format!("\"{CLOSE_READY}\":\"{offer}\""));
+    format!("{state} && {{ {reason} || {bare}; }}")
+}
+
+fn keep_line(pane: &str, offer: &str) -> String {
     Host::herdr_line(&[
         "pane",
         "report-metadata",
@@ -135,7 +143,7 @@ fn keep_line(pane: &str, kept: &str) -> String {
         "--source",
         SOURCE,
         "--token",
-        kept,
+        &format!("{CLOSE_KEPT}={offer}"),
         "--clear-token",
         CLOSE_READY,
     ])

@@ -5,6 +5,7 @@ mod agents;
 mod cell;
 mod close_ready;
 mod control;
+mod device_answer;
 mod host_row;
 mod hover;
 mod jarvis;

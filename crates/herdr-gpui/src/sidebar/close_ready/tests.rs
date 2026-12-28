@@ -1,6 +1,5 @@
 // Not a glob: the parent's `gpui::*` would bring `gpui::test` in over `#[test]`.
-use super::{hint, keep_line};
-use herdr_board::CLOSE_READY;
+use super::hint;
 
 #[test]
 fn the_hint_names_the_action_and_the_reason() {
@@ -11,12 +10,28 @@ fn the_hint_names_the_action_and_the_reason() {
     );
 }
 
+#[cfg(unix)]
 #[test]
-fn keeping_writes_the_answer_and_clears_the_suggestion() {
-    let line = keep_line("w2:p6", "close_kept=7");
-    assert!(line.contains("report-metadata") && line.contains("w2:p6"));
-    assert!(line.contains("--source") && line.contains("close-ready"));
-    assert!(line.contains("close_kept=7"));
-    let clear = line.split("--clear-token").nth(1).unwrap();
-    assert!(clear.contains(CLOSE_READY));
+fn a_tab_is_kept_only_against_the_suggestion_that_was_answered() {
+    use super::{keep_line, stands};
+    use crate::sidebar::device_answer::{tests::FakeDevice, while_offered};
+    use serde_json::json;
+    for (seq, tokens, kept) in [
+        (7, json!({"close_ready": "7 merged"}), true),
+        (7, json!({"close_ready": "7"}), true),
+        // The agent's next turn, which leaves the old token behind.
+        (8, json!({"close_ready": "7 merged"}), false),
+        (8, json!({"close_ready": "8 merged"}), false),
+        (77, json!({"close_ready": "77 merged"}), false),
+        (7, json!({"close_kept": "7"}), false),
+        (7, json!({}), false),
+    ] {
+        let device = FakeDevice::new(seq, tokens.clone());
+        let script = while_offered("p0", &stands("7"), &keep_line("p0", "7"));
+        assert!(device.run(&script).is_some());
+        let written = "pane report-metadata p0 --source close-ready \
+                       --token close_kept=7 --clear-token close_ready\n";
+        let expected = kept.then_some(written);
+        assert_eq!(device.reported().as_deref(), expected, "{seq} {tokens}");
+    }
 }
