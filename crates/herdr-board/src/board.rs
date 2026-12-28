@@ -119,8 +119,7 @@ pub struct UsageRow {
     /// The agent kind the limits belong to, as in [`AgentLabel::id`].
     pub agent: String,
     pub name: String,
-    /// A window has nothing left. A Claude tab is marked limited only once its
-    /// session has stopped.
+    /// A Claude tab is marked limited only once its session has stopped.
     pub limited: bool,
     pub gauges: Vec<Gauge>,
 }

@@ -94,7 +94,6 @@ fn board(json: &str) -> herdr_board::Board {
     serde_json::from_str(json).unwrap()
 }
 
-/// The state of each tab in the first space of a device.
 fn states(hub: &Hub, device: usize) -> Vec<String> {
     let tabs = &board(&hub.current().json).devices[device].spaces[0].tabs;
     tabs.iter().map(|tab| tab.state.clone()).collect()
