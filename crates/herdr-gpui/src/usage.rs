@@ -248,18 +248,20 @@ impl Usage {
     }
 
     /// Whether a window of `agent`'s provider on `host` is used up, by the
-    /// last reading that answered.
+    /// last reading that answered, which can be hours old on a host that is
+    /// not shown.
     pub fn limited(&self, host: &Host, agent: &str) -> bool {
         let Some(provider) = registry::for_agent(agent) else {
             return false;
         };
+        let now = SystemTime::now();
         self.hub.borrow().entries.get(host).is_some_and(|entry| {
             entry
                 .readings
                 .iter()
                 .filter(|reading| reading.provider == provider)
                 .filter_map(|reading| reading.report.as_ref())
-                .any(|report| herdr_board::usage::used_up(&report.windows))
+                .any(|report| herdr_board::usage::used_up(&report.windows, now))
         })
     }
 

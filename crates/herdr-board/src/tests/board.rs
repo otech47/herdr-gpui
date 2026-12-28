@@ -273,6 +273,7 @@ fn usage_rows_carry_two_gauges_and_whether_the_plan_is_used_up() {
         agent: "claude",
         name: "Claude",
         windows: &windows,
+        limited: true,
     }];
     let board = build(
         &[input("local", "Local", &local)],
@@ -316,6 +317,7 @@ fn the_board_carries_an_icon_for_each_agent_it_names_and_no_other() {
             agent: "kimi",
             name: "Kimi",
             windows: &[],
+            limited: false,
         }],
     );
     let icons: Vec<(&str, &AgentStyle)> = board

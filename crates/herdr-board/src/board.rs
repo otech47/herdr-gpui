@@ -119,7 +119,8 @@ pub struct UsageRow {
     /// The agent kind the limits belong to, as in [`AgentLabel::id`].
     pub agent: String,
     pub name: String,
-    /// A window has nothing left, so the agent's rows are marked limited.
+    /// A window has nothing left. A Claude tab is marked limited only once its
+    /// session has stopped.
     pub limited: bool,
     pub gauges: Vec<Gauge>,
 }
@@ -150,6 +151,8 @@ pub struct UsageInput<'a> {
     pub agent: &'a str,
     pub name: &'a str,
     pub windows: &'a [usage::Window],
+    /// What [`usage::used_up`] says now.
+    pub limited: bool,
 }
 
 impl Board {
@@ -367,7 +370,7 @@ fn usage_row(input: &UsageInput<'_>) -> UsageRow {
         device_id: input.device_id.to_owned(),
         agent: input.agent.to_owned(),
         name: input.name.to_owned(),
-        limited: usage::used_up(input.windows),
+        limited: input.limited,
         gauges: usage::shown(input.windows)
             .into_iter()
             .map(|window| Gauge {

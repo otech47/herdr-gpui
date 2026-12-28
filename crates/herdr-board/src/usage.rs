@@ -190,9 +190,12 @@ pub fn shown(windows: &[Window]) -> Vec<&Window> {
     shown
 }
 
-/// Whether one of the windows has nothing left, which marks its agents limited.
-pub fn used_up(windows: &[Window]) -> bool {
-    windows.iter().any(|window| window.left() == 0)
+/// Whether one of the windows has nothing left and has not reset since it was
+/// read, which marks its agents limited.
+pub fn used_up(windows: &[Window], now: SystemTime) -> bool {
+    windows
+        .iter()
+        .any(|window| window.left() == 0 && window.resets_at.is_none_or(|at| at > now))
 }
 
 /// `47m`, `2h 53m`, `4d 11h`: the coarsest two units that still say when.

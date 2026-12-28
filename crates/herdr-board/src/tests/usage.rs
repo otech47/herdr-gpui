@@ -48,11 +48,14 @@ fn a_gauge_row_shows_the_first_window_and_the_tightest_other() {
 }
 
 #[test]
-fn a_window_with_nothing_left_is_used_up() {
-    let window = |used| Window::new(Kind::Session, used, None, None);
-    assert!(!used_up(&[window(99.4)]));
-    assert!(used_up(&[window(10.), window(99.5)]));
-    assert!(!used_up(&[]));
+fn a_window_with_nothing_left_is_used_up_until_it_resets() {
+    let window = |used, resets_at| Window::new(Kind::Session, used, resets_at, None);
+    let now = at(1_000);
+    assert!(!used_up(&[window(99.4, None)], now));
+    assert!(used_up(&[window(10., None), window(99.5, None)], now));
+    assert!(!used_up(&[], now));
+    assert!(used_up(&[window(100., Some(at(1_001)))], now));
+    assert!(!used_up(&[window(100., Some(now))], now));
     assert_eq!(Severity::from(59.9).token(), "normal");
     assert_eq!(Severity::from(60.).token(), "warning");
     assert_eq!(Severity::from(80.).token(), "critical");
