@@ -762,6 +762,7 @@ impl Config {
         config.show_listening_ports = settings.show_listening_ports.unwrap_or(true);
         config.contrast = settings.contrast;
         config.usage = settings.usage;
+        config.usage.jarvis = config.jarvis.clone();
         config.option_as_alt = settings.option_as_alt;
         config.open_links_in = settings.open_links_in;
         config.keep_selection_after_copy = settings.keep_selection_after_copy.unwrap_or(true);

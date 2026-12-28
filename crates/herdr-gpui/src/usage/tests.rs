@@ -18,6 +18,8 @@ mod browser_cookies;
 #[cfg(unix)]
 mod claude_keychain;
 mod focused_agent;
+#[cfg(unix)]
+mod jarvis;
 mod keychain_access;
 #[cfg(unix)]
 mod keychain_over_ssh;

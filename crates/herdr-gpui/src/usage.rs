@@ -6,6 +6,7 @@ mod access;
 mod cookies;
 mod focus;
 mod icons;
+mod jarvis;
 mod model;
 mod panel;
 mod probe;
@@ -590,6 +591,32 @@ fn spawn() -> Option<Worker> {
     }
 }
 
+/// Reports what Jarvis read on a host SSH did not reach, or fails with why
+/// SSH did not.
+fn read_through_jarvis(
+    target: &str,
+    config: &UsageConfig,
+    unreachable: crate::Error,
+    mut report: impl FnMut(Provider, crate::Result<Report>) -> bool,
+) -> crate::Result<()> {
+    if config.jarvis.is_empty() {
+        return Err(unreachable);
+    }
+    let reports = jarvis::reports(&config.jarvis, target).unwrap_or_else(|error| {
+        tracing::warn!(category = "usage", %error, "could not read usage through Jarvis");
+        Vec::new()
+    });
+    if reports.is_empty() {
+        return Err(unreachable);
+    }
+    for answer in reports {
+        if !config.hidden(answer.provider) && !report(answer.provider, Ok(answer)) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Reads every provider on `host`, reporting each through `report` as it
 /// answers. A provider the config lists but the host has no sign-in for
 /// answers with what to set up, or that it waits on Keychain access.
@@ -602,7 +629,10 @@ fn read(
 ) -> crate::Result<()> {
     let mut exec = match host {
         Host::Local => Exec::Local,
-        Host::Ssh(target) => Exec::Remote(Shell::connect(target)?),
+        Host::Ssh(target) => match Shell::connect(target) {
+            Ok(shell) => Exec::Remote(shell),
+            Err(error) => return read_through_jarvis(target, config, error, report),
+        },
     };
     for provider in registry::all() {
         if config.hidden(provider) {

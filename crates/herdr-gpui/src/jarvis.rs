@@ -195,6 +195,12 @@ impl Server {
     }
 }
 
+/// One answer from the first of `urls` that serves `path`, read on the
+/// caller's thread.
+pub(crate) fn get<T: DeserializeOwned>(urls: Vec<Url>, path: &str) -> Result<T> {
+    Server::new(urls).get(path)
+}
+
 fn network(error: ureq::Error) -> Error {
     Error::JarvisNetwork(Box::new(error))
 }

@@ -20,6 +20,9 @@ pub struct UsageConfig {
     /// asks for Keychain access once.
     pub browser_cookies: bool,
     pub providers: BTreeMap<String, ProviderSettings>,
+    /// The `[jarvis]` addresses, asked about a host SSH cannot reach.
+    #[serde(skip)]
+    pub(crate) jarvis: Vec<url::Url>,
 }
 
 impl Default for UsageConfig {
@@ -32,6 +35,7 @@ impl Default for UsageConfig {
             hide_providers: Vec::new(),
             browser_cookies: true,
             providers: BTreeMap::new(),
+            jarvis: Vec::new(),
         }
     }
 }
