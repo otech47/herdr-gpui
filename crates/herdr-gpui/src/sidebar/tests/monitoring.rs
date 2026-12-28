@@ -4,31 +4,26 @@ use crate::{
     usage::Host,
 };
 
-fn watchers(entries: &[(&str, &str)]) -> Watchers {
-    entries
-        .iter()
-        .map(|&(tab, under)| {
-            (
-                Tab {
-                    id: tab.into(),
-                    socket: String::new(),
-                },
-                Watched {
-                    under: vec![under.into()],
-                    disowned: false,
-                    stopped: false,
-                },
-            )
-        })
-        .collect()
+fn watched(tab: &str, under: &str, stopped: bool) -> (Tab, Watched) {
+    let tab = Tab {
+        id: tab.into(),
+        socket: String::new(),
+    };
+    let watched = Watched {
+        under: vec![under.into()],
+        disowned: false,
+        stopped,
+    };
+    (tab, watched)
 }
 
 #[gpui::test]
 fn an_idle_agent_with_a_shell_running_under_it_is_monitoring(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = layout_tests::fixture_window(window, cx);
+        let found = [watched("t0", "claude", false), watched("t1", "nix", false)];
         view.monitoring
-            .seed(Host::Local, watchers(&[("t0", "claude"), ("t1", "nix")]));
+            .seed(Host::Local, Watchers::from_iter(found));
         view.endpoints.push(crate::endpoint::Endpoint::new(
             "ssh:test".into(),
             "Mini".into(),
@@ -88,11 +83,9 @@ fn a_used_up_plan_outranks_a_shell_left_running(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = layout_tests::fixture_window(window, cx);
         view.usage.seed(Host::Local, &[("claude", 100.)]);
-        let mut watched = watchers(&[("t0", "claude")]);
-        watched
-            .values_mut()
-            .for_each(|watched| watched.stopped = true);
-        view.monitoring.seed(Host::Local, watched);
+        let found = [watched("t0", "claude", true)];
+        view.monitoring
+            .seed(Host::Local, Watchers::from_iter(found));
         view
     });
     let claude = layout_tests::snapshot(1).agents[0].clone();

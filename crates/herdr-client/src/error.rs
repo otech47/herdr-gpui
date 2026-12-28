@@ -244,6 +244,10 @@ pub enum Error {
     ShellClosed,
     #[error("the host's shell did not finish in time")]
     ShellTimeout,
+    #[error(
+        "Neither /proc nor ps -E is available on this host, so its processes cannot be listed."
+    )]
+    NoProcessList,
     /// `stderr` is a bounded, control-free tail kept for diagnostics.
     #[error("host script failed ({status}): {stderr}")]
     ScriptExit {

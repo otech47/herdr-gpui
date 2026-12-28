@@ -451,10 +451,6 @@ pub enum Error {
     ListeningPortsUnsupported,
     #[error("Could not list the processes on this host.")]
     Monitoring(#[source] Box<Error>),
-    #[error(
-        "Neither /proc nor ps -E is available on this host, so its processes cannot be listed."
-    )]
-    MonitoringTool,
     #[error("Processes cannot be listed on this platform.")]
     MonitoringUnsupported,
     #[error("Could not read which model each agent runs on.")]

@@ -203,7 +203,7 @@ fn a_tab_whose_agent_left_a_shell_running_sorts_above_the_idle_ones(cx: &mut gpu
             .push(agent);
         view.monitoring.seed(
             Host::Local,
-            Watchers::from([(
+            Watchers::from_iter([(
                 Tab {
                     id: "t4".into(),
                     socket: String::new(),
@@ -221,7 +221,7 @@ fn a_tab_whose_agent_left_a_shell_running_sorts_above_the_idle_ones(cx: &mut gpu
         assert_eq!(listed(view), ["t0", "t1", "t2", "t4", "t3"]);
     });
     view.update(cx, |view, _| {
-        view.monitoring.seed(Host::Local, Watchers::new());
+        view.monitoring.seed(Host::Local, Watchers::default());
         view.settle_attention();
     });
     view.read_with(cx, |view, _| {

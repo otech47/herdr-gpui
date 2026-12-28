@@ -349,21 +349,6 @@ fn two_sessions_on_one_host_keep_their_own_ports() {
     assert_eq!(numbers(&remote("work"), "w9"), [5000]);
 }
 
-#[cfg(unix)]
-#[test]
-fn a_local_daemon_owns_the_api_socket_beside_its_client_socket() {
-    let daemon = Daemon::from(&ConnectTarget::Socket(
-        "/cfg/herdr/sessions/work/herdr-client.sock".into(),
-    ));
-    assert!(daemon.owns("/cfg/herdr/sessions/work/herdr.sock"));
-    assert!(!daemon.owns("/cfg/herdr/herdr.sock"));
-    assert!(!daemon.owns("/cfg/herdr-dev/sessions/work/herdr.sock"));
-    assert!(daemon.owns(""));
-    let custom = Daemon::from(&ConnectTarget::Socket("/run/x/dev-client.sock".into()));
-    assert!(custom.owns("/run/x/dev.sock"));
-    assert!(!custom.owns("/run/x/herdr.sock"));
-}
-
 #[test]
 fn only_remote_loopback_ports_need_a_tunnel() {
     let loopback = port(5173, Bind::Loopback, "vite");

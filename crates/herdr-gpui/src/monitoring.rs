@@ -8,21 +8,19 @@
 //! host's own over SSH for a remote one. The UI thread only starts and stops
 //! workers and takes their answers on later ticks, as the port scanners do.
 
-mod scan;
-
 #[cfg(test)]
 mod tests;
 
 use crate::{
     Error, Result,
-    listening_ports::Daemon,
     monitor_shell::{MonitorKind, MonitorShell},
     system_load::Stop,
     usage::Host,
 };
+use herdr_client::monitoring;
+pub(crate) use herdr_client::monitoring::Watchers;
 #[cfg(any(test, feature = "integration-test"))]
-pub(crate) use scan::{Tab, Watched};
-pub(crate) use scan::{Watchers, parse};
+pub(crate) use herdr_client::monitoring::{Tab, Watched};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
@@ -37,21 +35,8 @@ use std::{
 const INTERVAL: Duration = Duration::from_secs(5);
 /// A host that could not be listed is tried again after this long.
 const RETRY: Duration = Duration::from_secs(30);
-const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 /// Hosts are few; an unbounded endpoint list still cannot start more workers.
 const HOST_LIMIT: usize = 16;
-
-/// Whether a process named `name` is the agent the daemon labels `agent`.
-/// Cursor's executable is `agent`; a label may be followed by a suffix, as
-/// `cursor-agent` and `claude-code` are.
-fn runs(agent: &str, name: &str) -> bool {
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    name == agent
-        || name
-            .strip_prefix(agent)
-            .is_some_and(|rest| rest.starts_with('-'))
-        || (agent == "cursor" && name == "agent")
-}
 
 fn open(host: &Host) -> Result<MonitorShell> {
     #[cfg(windows)]
@@ -62,8 +47,10 @@ fn open(host: &Host) -> Result<MonitorShell> {
 }
 
 fn scan(shell: &mut MonitorShell) -> Result<Watchers> {
-    let output = shell.run(scan::COMMAND, STEP_TIMEOUT).map_err(failed)?;
-    parse(&output.stdout)
+    let output = shell
+        .run(monitoring::COMMAND, monitoring::TIMEOUT)
+        .map_err(failed)?;
+    Ok(monitoring::parse(&output.stdout)?)
 }
 
 fn failed(error: Error) -> Error {
@@ -303,27 +290,9 @@ impl Monitoring {
         }
     }
 
-    /// Whether tab `tab` of `daemon`, whose agent the daemon labels `agent`,
-    /// has a shell running under that agent or a disowned timer.
-    pub fn watching(&self, daemon: &Daemon, tab: &str, agent: &str) -> bool {
-        let Some((_, reading)) = self.shown.get(daemon.host()) else {
-            return false;
-        };
-        reading.watchers.iter().any(|(owner, watched)| {
-            owner.id == tab
-                && daemon.owns(&owner.socket)
-                && (watched.disowned || watched.under.iter().any(|name| runs(agent, name)))
-        })
-    }
-
-    /// Whether the Claude session in tab `tab` of `daemon` stopped on a
-    /// usage limit and has not been prompted since.
-    pub fn stopped(&self, daemon: &Daemon, tab: &str) -> bool {
-        self.shown.get(daemon.host()).is_some_and(|(_, reading)| {
-            reading.watchers.iter().any(|(owner, watched)| {
-                watched.stopped && owner.id == tab && daemon.owns(&owner.socket)
-            })
-        })
+    /// What the latest good scan of `host` found.
+    pub fn watchers(&self, host: &Host) -> Option<&Watchers> {
+        self.shown.get(host).map(|(_, reading)| &reading.watchers)
     }
 
     /// Shows `watchers` for `host` as if a scan had found them, with no worker.

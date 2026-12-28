@@ -32,7 +32,7 @@ fn seed_marks(view: &mut HerdrWindow) {
     view.usage.seed(Host::Local, &[("claude", 100.)]);
     view.monitoring.seed(
         Host::Local,
-        Watchers::from([
+        Watchers::from_iter([
             (tab(Mark::Limited), stopped),
             (tab(Mark::Monitoring), watching),
         ]),

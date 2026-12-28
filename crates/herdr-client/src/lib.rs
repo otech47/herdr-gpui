@@ -18,7 +18,9 @@ mod host_shell;
 mod host_theme;
 mod limits;
 mod method;
+pub mod monitoring;
 mod options;
+mod pane_owner;
 mod queue;
 mod script;
 pub mod scrollback;
@@ -57,6 +59,7 @@ pub use host_shell::{HostShell, StepOutput};
 pub use host_theme::HostTheme;
 pub use method::Method;
 pub use options::ConnectOptions;
+pub use pane_owner::PaneOwner;
 pub use script::{ScriptHost, ScriptLimits, run_script, shell_quote};
 pub use sessions::{
     LocalSession, RemoteSession, SessionState, delete_local_session, delete_remote_session,

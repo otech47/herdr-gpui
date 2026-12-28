@@ -8,9 +8,9 @@ use crate::{
     config::{FontConfig, Theme},
     herdr_settings::{IndicatorStyle, Settings},
     listening_ports::Daemon,
-    usage::Host,
 };
 use gpui::{prelude::*, *};
+use herdr_board::Seen;
 use herdr_client::protocol::{AgentStatus, ClientShellAgent};
 
 pub(crate) use herdr_board::{Mark, agent_name, state_label};
@@ -19,39 +19,25 @@ pub(super) use herdr_board::{
 };
 
 impl HerdrWindow {
-    /// Limited while the agent waits with a window of its provider on its
-    /// host used up. A Claude session also has to have stopped on the limit
-    /// itself, since another model can carry on past a model's own limit.
-    /// Monitoring while an idle agent has a shell running under it.
     pub(crate) fn mark(
         &self,
         endpoint: usize,
         agent: Option<&ClientShellAgent>,
         status: AgentStatus,
     ) -> Mark {
-        let Some((agent, endpoint)) = agent.zip(self.endpoints.get(endpoint)) else {
+        let Some(endpoint) = self.endpoints.get(endpoint) else {
             return Mark::Status(status);
         };
-        let Some(label) = agent.agent.as_deref() else {
-            return Mark::Status(status);
-        };
-        let target = &endpoint.connection.target;
-        let waiting = !matches!(status, AgentStatus::Blocked | AgentStatus::Working);
-        let stopped = label != "claude"
-            || self
-                .monitoring
-                .stopped(&Daemon::from(target), &agent.tab_id);
-        if waiting && stopped && self.usage.limited(&Host::from(target), label) {
-            Mark::Limited
-        } else if status == AgentStatus::Idle
-            && self
-                .monitoring
-                .watching(&Daemon::from(target), &agent.tab_id, label)
-        {
-            Mark::Monitoring
-        } else {
-            Mark::Status(status)
-        }
+        Mark::of(agent, status, |agent, kind| {
+            let daemon = Daemon::from(&endpoint.connection.target);
+            let watchers = self.monitoring.watchers(daemon.host());
+            let tab = &agent.tab_id;
+            Seen {
+                stopped: watchers.is_some_and(|found| found.stopped(daemon.owner(), tab)),
+                used_up: self.usage.limited(daemon.host(), kind),
+                watching: watchers.is_some_and(|found| found.watching(daemon.owner(), tab, kind)),
+            }
+        })
     }
 }
 

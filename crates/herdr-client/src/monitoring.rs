@@ -1,4 +1,6 @@
-//! The step a host's shell runs to list its processes, and the text it prints.
+//! What a host's processes say of the agents in its tabs: which left a shell
+//! running, and which Claude session stopped on a usage limit. One step of a
+//! [`crate::HostShell`] lists them, and its text is read here.
 //!
 //! Herdr exports `HERDR_TAB_ID` into every pane it starts, and whatever the
 //! pane's agent runs inherits it, so a process's environment names its tab
@@ -10,8 +12,8 @@
 //! which bash does on its first `cd` or `export`, so a shell is placed by
 //! its nearest ancestor whose environment still names a tab: the agent.
 
-use crate::{Error, Result};
-use std::collections::HashMap;
+use crate::{Error, PaneOwner, Result};
+use std::{collections::HashMap, time::Duration};
 
 /// Process lines read from one answer; the rest are ignored.
 const MAX_PROCESSES: usize = 8192;
@@ -36,7 +38,7 @@ const MAX_DEPTH: usize = 64;
 /// a usage-limit error, found through the session file Claude keeps per
 /// process and the tail of that session's transcript.
 /// The step runs in a long-lived shell, so it must not `exit`.
-pub(crate) const COMMAND: &str = r#"PATH="$PATH:/usr/sbin:/sbin"
+pub const COMMAND: &str = r#"PATH="$PATH:/usr/sbin:/sbin"
 if [ -r /proc/self/environ ]; then
     ps -eo pid=,ppid=,args= 2>/dev/null | awk '
         $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
@@ -86,19 +88,21 @@ for herdr_file in "$HOME"/.claude/sessions/[0-9]*.json; do
     done
 done
 true"#;
+/// How long a busy host can take over [`COMMAND`].
+pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A tab of one daemon, as a process's environment names it: the tab id,
 /// and the JSON API socket of the daemon that owns it, empty when the
 /// process did not say.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Tab {
+pub struct Tab {
     pub id: String,
     pub socket: String,
 }
 
 /// What keeps a tab watched while its agent waits.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Watched {
+pub struct Watched {
     /// The names of the tab's processes a shell runs under, the agent among
     /// them when the shell is its own.
     pub under: Vec<String>,
@@ -109,8 +113,53 @@ pub(crate) struct Watched {
     pub stopped: bool,
 }
 
-/// Every watched tab, by tab.
-pub(crate) type Watchers = HashMap<Tab, Watched>;
+/// Every watched tab of a host, whichever of its daemons owns it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Watchers(HashMap<Tab, Watched>);
+
+impl FromIterator<(Tab, Watched)> for Watchers {
+    fn from_iter<T: IntoIterator<Item = (Tab, Watched)>>(tabs: T) -> Self {
+        Self(tabs.into_iter().collect())
+    }
+}
+
+impl Watchers {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether tab `tab` of `owner`, whose agent the daemon labels `agent`,
+    /// has a shell running under that agent or a disowned timer.
+    pub fn watching(&self, owner: &PaneOwner, tab: &str, agent: &str) -> bool {
+        self.of(owner, tab)
+            .any(|watched| watched.disowned || watched.under.iter().any(|name| runs(agent, name)))
+    }
+
+    /// Whether the Claude session in tab `tab` of `owner` stopped on a usage
+    /// limit and has not been prompted since.
+    pub fn stopped(&self, owner: &PaneOwner, tab: &str) -> bool {
+        self.of(owner, tab).any(|watched| watched.stopped)
+    }
+
+    fn of(&self, owner: &PaneOwner, tab: &str) -> impl Iterator<Item = &Watched> {
+        self.0
+            .iter()
+            .filter(move |(known, _)| known.id == tab && owner.owns(&known.socket))
+            .map(|(_, watched)| watched)
+    }
+}
+
+/// Whether a process named `name` is the agent the daemon labels `agent`.
+/// Cursor's executable is `agent`; a label may be followed by a suffix, as
+/// `cursor-agent` and `claude-code` are.
+fn runs(agent: &str, name: &str) -> bool {
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    name == agent
+        || name
+            .strip_prefix(agent)
+            .is_some_and(|rest| rest.starts_with('-'))
+        || (agent == "cursor" && name == "agent")
+}
 
 struct Process {
     parent: u32,
@@ -129,14 +178,14 @@ fn timer(name: &str) -> bool {
 }
 
 /// Parses what [`COMMAND`] printed.
-pub(crate) fn parse(text: &str) -> Result<Watchers> {
+pub fn parse(text: &str) -> Result<Watchers> {
     let mut processes: HashMap<u32, Process> = HashMap::new();
     let mut tabs: HashMap<u32, Tab> = HashMap::new();
     let mut stopped: Vec<u32> = Vec::new();
     for line in text.lines() {
         let mut words = line.splitn(4, ' ');
         match words.next() {
-            Some("N") => return Err(Error::MonitoringTool),
+            Some("N") => return Err(Error::NoProcessList),
             Some("P") if processes.len() < MAX_PROCESSES => {
                 let (Some(pid), Some(parent), Some(name)) =
                     (words.next(), words.next(), words.next())
@@ -190,7 +239,7 @@ pub(crate) fn parse(text: &str) -> Result<Watchers> {
             _ => {}
         }
     }
-    let mut watchers = Watchers::new();
+    let mut watchers: HashMap<Tab, Watched> = HashMap::new();
     for tab in stopped.iter().filter_map(|pid| tabs.get(pid)) {
         watchers.entry(tab.clone()).or_default().stopped = true;
     }
@@ -230,5 +279,9 @@ pub(crate) fn parse(text: &str) -> Result<Watchers> {
             }
         }
     }
-    Ok(watchers)
+    Ok(Watchers(watchers))
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;

@@ -2,12 +2,11 @@
 //! guessing at terminal output.
 
 use crate::Color;
-use herdr_protocol::AgentStatus;
+use herdr_protocol::{AgentStatus, ClientShellAgent};
 use serde::{Deserialize, Serialize};
 
-/// The daemon's status, or what the daemon cannot see: that the agent's plan
-/// is used up, which a client reads from the host's usage, or that an idle
-/// agent left a shell running, which it reads from the host's processes.
+/// The daemon's status, or what the daemon cannot see of an agent that waits:
+/// that a usage limit stopped it, or that it left a shell running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mark {
@@ -23,7 +22,43 @@ impl From<AgentStatus> for Mark {
     }
 }
 
+/// What a client saw of an agent beside the daemon's status: in the processes
+/// of the agent's host, and in the plan it draws on there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    /// Its session stopped on a usage limit and was not prompted since.
+    pub stopped: bool,
+    /// A window of its plan has nothing left.
+    pub used_up: bool,
+    /// A shell it left running still runs.
+    pub watching: bool,
+}
+
 impl Mark {
+    /// The mark of a tab. `seen` is asked only about an agent that waits, by
+    /// the kind the daemon knows it by.
+    pub fn of(
+        agent: Option<&ClientShellAgent>,
+        status: AgentStatus,
+        seen: impl FnOnce(&ClientShellAgent, &str) -> Seen,
+    ) -> Self {
+        let busy = matches!(status, AgentStatus::Blocked | AgentStatus::Working);
+        let waiting = agent.filter(|_| !busy);
+        let Some((agent, kind)) = waiting.and_then(|agent| Some((agent, agent.agent.as_deref()?)))
+        else {
+            return Self::Status(status);
+        };
+        let seen = seen(agent, kind);
+        // Another model can carry a Claude session past one model's limit.
+        if seen.used_up && (kind != "claude" || seen.stopped) {
+            Self::Limited
+        } else if seen.watching && status == AgentStatus::Idle {
+            Self::Monitoring
+        } else {
+            Self::Status(status)
+        }
+    }
+
     /// Every mark, in the order of [`Mark::index`].
     pub const ALL: [Self; 7] = [
         Self::Status(AgentStatus::Unknown),

@@ -36,7 +36,7 @@ pub use color::Color;
 pub use error::{Error, Result};
 pub use icons::{AgentIcon, AgentStyle};
 pub use lines::{Action, Button, Line, Part, Role, tab_lines};
-pub use mark::{Mark, MarkStyle, status_priority, status_symbol, status_text};
+pub use mark::{Mark, MarkStyle, Seen, status_priority, status_symbol, status_text};
 pub use offers::{CLOSE_KEPT, CLOSE_READY, CloseReady, TitleRequest};
 pub use sample::{Sample, sample};
 pub use tabs::{
