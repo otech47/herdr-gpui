@@ -474,6 +474,7 @@ pub(super) fn row(
                     .child(removing_dot("worktree-removing", theme))
             } else if let Some(token) = leading_icon {
                 configured_status(token, status, cx)
+                    .debug_selector(|| format!("dot-{key}-{status:?}"))
             } else {
                 status_indicator(status, font, indicators)
             })
@@ -644,7 +645,13 @@ fn agent_mark(
         .left_0()
         .top(px((line_height(font) - size) / 2.))
         .size(px(size))
-        .child(svg().path(icon.path()).size_full().text_color(rgb(color)))
+        .child(
+            svg()
+                .debug_selector(|| format!("agent-icon-{key}-{icon:?}"))
+                .path(icon.path())
+                .size_full()
+                .text_color(rgb(color)),
+        )
 }
 
 pub(crate) fn label_text(text: &str) -> impl IntoElement {

@@ -23,6 +23,8 @@ mod agent_models;
 #[cfg(test)]
 mod agent_rows;
 #[cfg(test)]
+mod board_sample;
+#[cfg(test)]
 mod close_ready;
 #[cfg(test)]
 mod configured_rows;
@@ -102,6 +104,14 @@ mod worktree_rows;
 #[derive(Default)]
 struct TextProbes(std::collections::BTreeMap<String, (Bounds<Pixels>, String, Pixels)>);
 impl Global for TextProbes {}
+
+/// Every text a test's frames paint, in paint order. `TextProbes` has one
+/// entry for equal texts, so it cannot say which row painted one.
+#[cfg(test)]
+#[derive(Default)]
+struct PaintLog(Vec<(SharedString, Bounds<Pixels>)>);
+#[cfg(test)]
+impl Global for PaintLog {}
 
 #[derive(Default)]
 pub(crate) struct PaintedProbes(
@@ -203,6 +213,11 @@ impl Element for ProbeText {
     ) {
         self.0
             .paint(id, inspector_id, bounds, state, prepaint, window, cx);
+        #[cfg(test)]
+        if cx.has_global::<PaintLog>() {
+            let log = &mut cx.global_mut::<PaintLog>().0;
+            log.push((self.0.clone(), bounds));
+        }
         let Some(line) = state.line_layout_for_index(0) else {
             if cx.has_global::<PaintedProbes>() {
                 cx.default_global::<PaintedProbes>().record(
