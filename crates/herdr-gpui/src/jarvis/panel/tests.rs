@@ -112,6 +112,21 @@ fn the_next_page_gets_what_the_last_one_kept(cx: &mut gpui::TestAppContext) {
 
 #[cfg(any(target_os = "macos", windows))]
 #[gpui::test]
+fn only_the_first_window_brings_back_what_the_last_run_left(cx: &mut gpui::TestAppContext) {
+    let kept = |cx: &mut gpui::TestAppContext| {
+        let (view, cx) = asked(cx);
+        view.update(cx, |view, cx| {
+            view.jarvis.panel = std::mem::take(&mut crate::jarvis::Jarvis::shared(cx).panel);
+            let known = view.jarvis_known(view.jarvis.list().unwrap(), cx);
+            view.jarvis.panel.message(known)["kept"].clone()
+        })
+    };
+    assert!(kept(cx).is_null());
+    assert_eq!(kept(cx), "");
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
 fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContext) {
     let (view, cx) = asked(cx);
     posts(&view, r#"{"action":"loaded"}"#, cx);

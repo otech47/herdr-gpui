@@ -34,7 +34,8 @@ pub(crate) struct Panel {
     /// The page that is loading spoke, which a server's error page never does.
     spoke: bool,
     /// What the user wrote there and has not sent, for the page that comes
-    /// next. Only the page reads it. None until a page says.
+    /// next. Only the page reads it. None lets the page look for what the last
+    /// run of the app left behind.
     kept: Option<String>,
     /// What the page last heard about the window.
     told: Option<Known>,
@@ -106,6 +107,17 @@ enum Asked {
     /// The keyboard goes back to the terminal.
     Leave,
     Close,
+}
+
+impl Panel {
+    /// A window that opens beside others starts empty, since what a page left
+    /// behind may be in use in one of them.
+    pub(super) fn new(beside: bool) -> Self {
+        Self {
+            kept: beside.then(String::new),
+            ..Default::default()
+        }
+    }
 }
 
 #[cfg(any(target_os = "macos", windows))]

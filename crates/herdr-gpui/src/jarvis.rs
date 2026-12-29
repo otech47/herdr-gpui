@@ -432,7 +432,7 @@ impl Jarvis {
             hub.next_watcher
         };
         Self {
-            panel: Default::default(),
+            panel: panel::Panel::new(watcher > 1),
             hub,
             watcher,
             reading: None,
