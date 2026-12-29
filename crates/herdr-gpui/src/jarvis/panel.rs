@@ -156,16 +156,20 @@ impl HerdrWindow {
         self.set_jarvis(!self.jarvis.shown(), window, cx);
     }
 
-    /// The keyboard's way in: opens the panel, or moves into the open one. The
-    /// page itself hides the panel when the same keys are pressed in it.
+    /// The keyboard's way in and out: opens the panel, moves into the open one,
+    /// and hides the one it is already in.
     pub(crate) fn enter_jarvis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.config.jarvis.is_empty() {
             let flash = Flash::warning("Set the [jarvis] urls to use the Jarvis panel");
             self.show_flash(flash, cx);
             return;
         }
+        #[cfg(any(target_os = "macos", windows))]
+        let inside = self.browser.pages.has_keyboard(TabId::JARVIS, cx);
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let inside = false;
         // A page that cannot answer has nothing to type in.
-        if self.jarvis_shown() && !self.jarvis.panel.loaded {
+        if self.jarvis_shown() && (inside || !self.jarvis.panel.loaded) {
             self.set_jarvis(false, window, cx);
             return;
         }

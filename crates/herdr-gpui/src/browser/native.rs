@@ -358,6 +358,25 @@ impl Pages {
         }
     }
 
+    /// Whether the page has the keyboard. Windows gives a page every key it
+    /// has, so nothing asks there.
+    pub(crate) fn has_keyboard(&self, id: TabId, cx: &App) -> bool {
+        #[cfg(target_os = "macos")]
+        return self
+            .pages
+            .get(&id)
+            .is_some_and(|page| super::page_keys::has_keyboard(page.read(cx).raw()));
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (id, cx);
+            false
+        }
+    }
+
+    pub(crate) fn any_has_keyboard(&self, cx: &App) -> bool {
+        self.pages.keys().any(|id| self.has_keyboard(*id, cx))
+    }
+
     pub(crate) fn cursor(&self, id: TabId) -> CursorStyle {
         self.cursors.get(&id).copied().unwrap_or_default()
     }

@@ -19,6 +19,8 @@ mod location;
 mod markdown;
 #[cfg(any(target_os = "macos", windows))]
 mod native;
+#[cfg(target_os = "macos")]
+pub(crate) mod page_keys;
 #[cfg(any(target_os = "macos", windows))]
 mod preview;
 mod reports;

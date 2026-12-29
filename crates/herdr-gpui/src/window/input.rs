@@ -160,6 +160,14 @@ impl HerdrWindow {
             window.prevent_default();
             return;
         }
+        // A page passes on a key it has no use for. The pane behind it must not
+        // get what was typed to the page.
+        #[cfg(any(target_os = "macos", windows))]
+        if self.browser.pages.any_has_keyboard(cx) {
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
         // A new press goes wherever this decides; only the pane branch at the
         // end holds it again for its release.
         self.held_keys.forget(&event.keystroke.key);

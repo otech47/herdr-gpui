@@ -332,6 +332,8 @@ pub(crate) fn run() -> std::process::ExitCode {
             crate::endpoint::watch_network();
             #[cfg(target_os = "macos")]
             crate::app_badge::install(cx);
+            #[cfg(target_os = "macos")]
+            crate::browser::page_keys::install();
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_action(|_: &Hide, cx| cx.hide());
             cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
