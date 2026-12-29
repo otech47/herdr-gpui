@@ -116,6 +116,7 @@ fn the_page_moves_the_window_to_a_tab_that_is_still_open(cx: &mut gpui::TestAppC
             "workspace": workspace, "tab": tab});
         cx.update(|window, cx| {
             view.update(cx, |view, cx| {
+                view.jarvis_posted(r#"{"action":"loaded"}"#, window, cx);
                 view.jarvis_loaded("http://jarvis.example:8787/panel/", cx);
                 view.jarvis_posted(&body.to_string(), window, cx);
             });

@@ -5,7 +5,7 @@
 
 use super::{Group, List};
 use crate::{
-    HerdrWindow,
+    HerdrWindow, NavigationTarget,
     browser::{EMBEDDED, TabId},
     config::{JARVIS_MINT, Theme, ThemeName},
     contrast::{Contrast, ink_on_chrome},
@@ -29,8 +29,13 @@ const PATH: &str = "/panel/";
 pub(crate) struct Panel {
     /// The server whose page it shows, and when that page was asked for.
     asked: Option<(Url, Instant)>,
-    /// The page answered, so it can be shown and told things.
+    /// The page's own script ran, so it can be shown and told things.
     loaded: bool,
+    /// The page that is loading spoke, which a server's error page never does.
+    spoke: bool,
+    /// What the user wrote there and has not sent, for the page that comes
+    /// next. Only the page reads it. None until a page says.
+    kept: Option<String>,
     /// What the page last heard about the window.
     told: Option<Known>,
     /// The window was notified since `told` was read.
@@ -75,6 +80,8 @@ struct Front {
     host: Option<String>,
     workspace_id: String,
     tab_id: String,
+    /// The agent with the focus, which in a split tab is one of several.
+    pane_id: Option<String>,
     title: String,
     space: String,
     device: String,
@@ -89,10 +96,33 @@ enum Asked {
         host: String,
         workspace: String,
         tab: String,
+        pane: Option<String>,
+    },
+    /// The page's script runs. It says so once for each load.
+    Loaded,
+    Keep {
+        state: String,
     },
     /// The keyboard goes back to the terminal.
     Leave,
     Close,
+}
+
+#[cfg(any(target_os = "macos", windows))]
+impl Panel {
+    /// What the page hears next. The first message to a page brings along what
+    /// the one before it kept.
+    fn message(&mut self, known: Known) -> serde_json::Value {
+        let mut message = serde_json::json!({
+            "theme": known.theme, "hosts": known.hosts, "tab": known.tab,
+            "open": self.open.take(), "focus": std::mem::take(&mut self.focus),
+        });
+        if self.told.is_none() {
+            message["kept"] = self.kept.clone().into();
+        }
+        self.told = Some(known);
+        message
+    }
 }
 
 #[cfg(test)]
@@ -274,6 +304,14 @@ impl HerdrWindow {
                 host: device.map(|device| device.id.clone()),
                 workspace_id: tab.workspace_id.clone(),
                 tab_id: tab.tab_id.clone(),
+                pane_id: snapshot
+                    .agents
+                    .iter()
+                    .find(|agent| {
+                        agent.tab_id == id
+                            && Some(&agent.pane_id) == snapshot.focused_pane_id.as_ref()
+                    })
+                    .map(|agent| agent.pane_id.clone()),
                 title: herdr_board::tab_title(tab, snapshot),
                 space: herdr_board::workspace_label_by_id(snapshot, &tab.workspace_id)
                     .unwrap_or_default()
@@ -341,6 +379,7 @@ impl HerdrWindow {
         };
         self.jarvis.panel.asked = Some((base.clone(), Instant::now()));
         self.jarvis.panel.loaded = false;
+        self.jarvis.panel.spoke = false;
         let location = Location::Web { url };
         if made {
             self.browser.pages.load(id, &location, cx);
@@ -377,12 +416,8 @@ impl HerdrWindow {
         if panel.told.as_ref() == Some(&known) && panel.open.is_none() && !panel.focus {
             return;
         }
-        let (open, focus) = (panel.open.take(), std::mem::take(&mut panel.focus));
-        let message = serde_json::json!({
-            "theme": known.theme, "hosts": known.hosts, "tab": known.tab,
-            "open": open, "focus": focus,
-        });
-        panel.told = Some(known);
+        let focus = panel.focus;
+        let message = panel.message(known);
         if focus {
             self.browser.pages.focus(TabId::JARVIS, cx);
         }
@@ -393,15 +428,17 @@ impl HerdrWindow {
         );
     }
 
-    /// The page loaded. It counts only at the server's own address.
+    /// The page loaded. It counts only at the server's own address, and once
+    /// its script ran.
     #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn jarvis_loaded(&mut self, address: &str, cx: &mut Context<Self>) {
         let at = Url::parse(address).ok().map(|url| url.origin());
         let panel = &mut self.jarvis.panel;
-        panel.loaded = panel
+        let home = panel
             .asked
             .as_ref()
             .is_some_and(|(base, _)| Some(base.origin()) == at);
+        panel.loaded = std::mem::take(&mut panel.spoke) && home;
         panel.told = None;
         cx.notify();
     }
@@ -413,15 +450,23 @@ impl HerdrWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let asked = serde_json::from_str(body);
+        if matches!(asked, Ok(Asked::Loaded)) {
+            self.jarvis.panel.spoke = true;
+            return;
+        }
         if !self.jarvis.panel.loaded {
             return;
         }
-        match serde_json::from_str(body) {
+        match asked {
             Ok(Asked::Go {
                 host,
                 workspace,
                 tab,
-            }) => self.go_to_jarvis_tab(&host, workspace, tab, cx),
+                pane,
+            }) => self.go_to_jarvis_tab(&host, workspace, tab, pane, cx),
+            Ok(Asked::Loaded) => {}
+            Ok(Asked::Keep { state }) => self.jarvis.panel.kept = Some(state),
             Ok(Asked::Leave) => self.leave_jarvis(window, cx),
             Ok(Asked::Close) => self.set_jarvis(false, window, cx),
             Err(error) => tracing::debug!(%error, "Ignored a message from the Jarvis panel"),
@@ -452,6 +497,7 @@ impl HerdrWindow {
         host: &str,
         workspace: String,
         tab: String,
+        pane: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let endpoint = self.jarvis.list().and_then(|list| {
@@ -474,10 +520,25 @@ impl HerdrWindow {
         match open {
             Some(index) => {
                 let device = self.endpoints[index].id.clone();
-                self.show_waiting(device, workspace, tab, cx);
+                match pane.filter(|pane| self.shares_tab(index, &tab, pane)) {
+                    Some(pane) => {
+                        self.navigate_endpoint(&device, NavigationTarget::Pane(&pane), cx);
+                    }
+                    None => self.show_waiting(device, workspace, tab, cx),
+                }
             }
             None => self.show_flash(Flash::warning("That tab is no longer open"), cx),
         }
+    }
+
+    /// Whether `pane` is one of several agents in `tab`.
+    #[cfg(any(target_os = "macos", windows))]
+    fn shares_tab(&self, endpoint: usize, tab: &str, pane: &str) -> bool {
+        let Some(snapshot) = self.jarvis_live(endpoint).snapshot.as_ref() else {
+            return false;
+        };
+        let agents = || snapshot.agents.iter().filter(|agent| agent.tab_id == tab);
+        agents().count() > 1 && agents().any(|agent| agent.pane_id == pane)
     }
 
     /// The room the panel takes at the window's right edge.

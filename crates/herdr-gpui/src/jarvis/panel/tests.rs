@@ -1,6 +1,10 @@
 // Not a glob: the parent's `gpui::*` would bring `gpui::test` in over `#[test]`.
 use super::{Colors, theme_name};
+#[cfg(any(target_os = "macos", windows))]
+use crate::{HerdrWindow, sidebar::layout_tests};
 use crate::{config::Theme, contrast::ratio, sidebar::Indicators};
+#[cfg(any(target_os = "macos", windows))]
+use gpui::Entity;
 
 fn colors(name: &str) -> (Theme, Colors) {
     let theme = Theme::builtin(name).unwrap();
@@ -42,13 +46,15 @@ fn a_theme_file_goes_by_its_name() {
     assert_eq!(theme_name(pair, false), "Evening");
 }
 
-/// Needs a build that shows pages, which the panel's page is.
 #[cfg(any(target_os = "macos", windows))]
-#[gpui::test]
-fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContext) {
+const PAGE: &str = "http://jarvis.example:8787/panel/";
+
+/// A window whose panel asked for its page. Needs a build that shows pages.
+#[cfg(any(target_os = "macos", windows))]
+fn asked(cx: &mut gpui::TestAppContext) -> (Entity<HerdrWindow>, &mut gpui::VisualTestContext) {
     let base = url::Url::parse("http://jarvis.example:8787").unwrap();
-    let (view, cx) = cx.add_window_view(|window, cx| {
-        let mut view = crate::sidebar::layout_tests::fixture_window(window, cx);
+    cx.add_window_view(|window, cx| {
+        let mut view = layout_tests::fixture_window(window, cx);
         view.config.theme = "Nord".into();
         view.config.jarvis = vec![base.clone()];
         view.jarvis.hold(crate::jarvis::List {
@@ -56,9 +62,60 @@ fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContex
             ..Default::default()
         });
         view.jarvis.panel.ask(base);
-        view.jarvis_loaded("http://jarvis.example:8787/panel/", cx);
         view
-    });
+    })
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn posts(view: &Entity<HerdrWindow>, body: &str, cx: &mut gpui::VisualTestContext) {
+    cx.update(|window, cx| view.update(cx, |view, cx| view.jarvis_posted(body, window, cx)));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn a_page_counts_once_its_script_ran_at_the_servers_address(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = asked(cx);
+    let loads = |address: &str, cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |view, cx| {
+            view.jarvis_loaded(address, cx);
+            view.jarvis.panel.loaded
+        })
+    };
+    assert!(!loads(PAGE, cx), "an error page has no script of ours");
+    posts(&view, r#"{"kind":"jarvis","action":"loaded"}"#, cx);
+    assert!(!loads("http://elsewhere.example/panel/", cx));
+    posts(&view, r#"{"kind":"jarvis","action":"loaded"}"#, cx);
+    assert!(loads(PAGE, cx));
+    assert!(!loads(PAGE, cx), "every load has to say it again");
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn the_next_page_gets_what_the_last_one_kept(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = asked(cx);
+    posts(&view, r#"{"action":"loaded"}"#, cx);
+    let hears = |cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |view, cx| {
+            let known = view.jarvis_known(view.jarvis.list().unwrap(), cx);
+            view.jarvis.panel.message(known)
+        })
+    };
+    view.update(cx, |view, cx| view.jarvis_loaded(PAGE, cx));
+    let first = hears(cx);
+    assert!(first["kept"].is_null() && first.get("kept").is_some());
+    posts(&view, r#"{"action":"keep","state":"half a thought"}"#, cx);
+    assert!(hears(cx).get("kept").is_none());
+    posts(&view, r#"{"action":"loaded"}"#, cx);
+    view.update(cx, |view, cx| view.jarvis_loaded(PAGE, cx));
+    assert_eq!(hears(cx)["kept"], "half a thought");
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = asked(cx);
+    posts(&view, r#"{"action":"loaded"}"#, cx);
+    view.update(cx, |view, cx| view.jarvis_loaded(PAGE, cx));
     let told = |cx: &mut gpui::VisualTestContext| {
         cx.update(|window, cx| {
             view.update(cx, |view, cx| {
@@ -76,4 +133,31 @@ fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContex
     cx.update(|window, cx| view.update(cx, |view, cx| view.open_jarvis("busy", window, cx)));
     told(cx);
     view.read_with(cx, |view, _| assert_eq!(view.jarvis.panel.open, None));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn a_split_tab_names_the_agent_with_the_focus(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = asked(cx);
+    let front = |focused: &str, cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |view, cx| {
+            let mut snapshot = layout_tests::snapshot(2);
+            for agent in &mut snapshot.agents {
+                (agent.tab_id, agent.workspace_id) = ("t0".into(), "w0".into());
+            }
+            snapshot.focused_workspace_id = Some("w0".into());
+            snapshot.focused_tab_id = Some("t0".into());
+            snapshot.focused_pane_id = Some(focused.into());
+            view.live.snapshot = Some(std::sync::Arc::new(snapshot));
+            let known = view.jarvis_known(view.jarvis.list().unwrap(), cx);
+            known.tab.unwrap().pane_id
+        })
+    };
+    assert_eq!(front("p1", cx).as_deref(), Some("p1"));
+    assert_eq!(front("p0", cx).as_deref(), Some("p0"));
+    assert_eq!(front("a shell", cx), None);
+    view.read_with(cx, |view, _| {
+        assert!(view.shares_tab(0, "t0", "p1"));
+        assert!(!view.shares_tab(0, "t0", "gone") && !view.shares_tab(0, "t1", "p1"));
+    });
 }
