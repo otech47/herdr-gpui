@@ -19,6 +19,7 @@ use std::{
 mod atomic_projection;
 mod background_commands;
 mod close_pane;
+mod closed_space;
 mod endpoint_switch;
 mod focus_fences;
 mod focus_pipeline;

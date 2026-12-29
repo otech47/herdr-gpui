@@ -450,7 +450,7 @@ impl HerdrWindow {
         };
         let old_tab = focused_tab(&self.live);
         self.poll_endpoints(cx);
-        self.keep_space();
+        self.keep_space(cx);
         self.settle_startup(window, cx);
         self.post_system_notifications(window, cx);
         self.ring_bell(window);

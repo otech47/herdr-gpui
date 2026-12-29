@@ -35,7 +35,7 @@ impl HerdrWindow {
         &self,
     ) -> (Vec<ListedTab<'_>>, super::switches::Members<'_>) {
         let sources = self.sources();
-        let across = self.config.show_sidebar_tabs && self.sidebar_tabs_view != TabsView::Device;
+        let across = self.lists_every_device();
         let mut listed = herdr_board::listed_tabs(&sources, self.selected_endpoint, across);
         let grouped = self.sidebar_tabs_view == TabsView::ByDevice;
         let attention = self.sidebar_tabs_sort == TabsSort::Attention;
@@ -55,6 +55,31 @@ impl HerdrWindow {
         }
         let members = super::switches::group(&mut listed);
         (listed, members)
+    }
+
+    /// Whether the list adds the shown space's namesakes on other devices.
+    pub(crate) fn lists_every_device(&self) -> bool {
+        self.config.show_sidebar_tabs && self.sidebar_tabs_view != TabsView::Device
+    }
+
+    /// The first device in the sidebar's order, past the selected one, whose
+    /// tabs the list takes from a space called `label`, and that space's id.
+    pub(crate) fn namesake_elsewhere(&self, label: &str) -> Option<(String, String)> {
+        let sources = self.sources();
+        self.device_order().into_iter().find_map(|index| {
+            let source = sources.get(index)?;
+            if index == self.selected_endpoint
+                || !(source.enabled && source.visible && source.connected)
+            {
+                return None;
+            }
+            let space = source
+                .snapshot?
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.label == label)?;
+            Some((source.id.to_owned(), space.workspace_id.clone()))
+        })
     }
 
     /// Every device as the tab lists see it, in the window's endpoint order.
