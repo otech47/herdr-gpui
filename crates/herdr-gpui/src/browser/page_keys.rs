@@ -1,5 +1,4 @@
-//! Lets the page with the keyboard focus edit text. The app keeps its own
-//! shortcuts.
+//! Lets the page with keyboard focus edit text.
 //!
 //! This takes an event monitor, because AppKit offers arrow keys and keys with
 //! Command or Control to GPUI's view before the page sees them.

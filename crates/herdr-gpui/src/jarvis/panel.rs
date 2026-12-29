@@ -33,9 +33,8 @@ pub(crate) struct Panel {
     loaded: bool,
     /// The page that is loading spoke, which a server's error page never does.
     spoke: bool,
-    /// What the user wrote there and has not sent, for the page that comes
-    /// next. Only the page reads it. None lets the page look for what the last
-    /// run of the app left behind.
+    /// Unsent text for the next page. None lets the page look for what the
+    /// last run left.
     kept: Option<String>,
     /// What the page last heard about the window.
     told: Option<Known>,
