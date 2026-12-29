@@ -543,7 +543,6 @@ impl HerdrWindow {
         }
     }
 
-    /// Whether `pane` is one of several agents in `tab`.
     #[cfg(any(target_os = "macos", windows))]
     fn shares_tab(&self, endpoint: usize, tab: &str, pane: &str) -> bool {
         let Some(snapshot) = self.jarvis_live(endpoint).snapshot.as_ref() else {

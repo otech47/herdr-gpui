@@ -1,11 +1,8 @@
-//! Lets the page that has the keyboard edit text with it.
+//! Lets the page with the keyboard focus edit text. The app keeps its own
+//! shortcuts.
 //!
-//! AppKit offers a key with Command, Control or Fn, which includes every arrow
-//! key, to the window's views from the outside in, before the view with the
-//! keyboard sees it. GPUI's view comes first there and takes the key for the
-//! terminal, so a page would never see an arrow key or a paste. An event
-//! monitor runs before that and gives the page the keys that edit text. The
-//! app keeps its own shortcuts.
+//! This takes an event monitor, because AppKit offers arrow keys and keys with
+//! Command or Control to GPUI's view before the page sees them.
 //!
 //! `unsafe` is needed because `objc2-app-kit` marks the monitor's block and the
 //! dispatch by selector as unchecked. gpui and wry offer no hook for either.
