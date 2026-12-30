@@ -214,3 +214,99 @@ fn one_device_alone_keeps_its_plain_list(cx: &mut gpui::TestAppContext) {
     assert!(cx.debug_bounds("tabs-group-project-orchard").is_none());
     assert!(cx.debug_bounds("tabs-group-space-herdr").is_none());
 }
+
+/// Needs a build that shows pages, which the panel's page is.
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn a_press_on_a_projects_name_shows_it_in_the_panel_alone(cx: &mut gpui::TestAppContext) {
+    use crate::jarvis::panel::Open;
+    let (view, cx) = window(cx);
+    let press = |selector: &'static str, cx: &mut gpui::VisualTestContext| {
+        let at = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    };
+    let front = |view: &HerdrWindow| {
+        let focused = view.live.snapshot.as_ref().unwrap().focused_tab_id.clone();
+        (view.selected_endpoint, focused)
+    };
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.jarvis.hold(filed(&FILED));
+            view.jarvis.show(false);
+            window.focus(&view.focus, cx);
+        });
+    });
+    // Without an address there is no panel to open, so the name is only text.
+    draw(cx);
+    assert!(cx.debug_bounds("jarvis-project-orchard").is_none());
+    let plain = cx.update(|_, cx| cx.global::<TextProbes>().0["orchard"].0);
+    press("tabs-group-project-orchard", cx);
+    view.update(cx, |view, _| {
+        assert!(!view.jarvis.shown() && view.jarvis.panel.opens().is_none());
+        view.config.jarvis = vec![url::Url::parse("http://jarvis.example").unwrap()];
+    });
+    draw(cx);
+    let name = cx.update(|_, cx| cx.global::<TextProbes>().0["orchard"].0);
+    assert_eq!(name, plain);
+    assert!(cx.debug_bounds("jarvis-project-herdr").is_none());
+    press("tabs-group-space-herdr", cx);
+    let before = view.read_with(cx, |view, _| {
+        assert!(!view.jarvis_shown() && view.jarvis.panel.opens().is_none());
+        front(view)
+    });
+
+    // The first press opens the panel, and the second one finds it open.
+    for (project, selector) in [
+        ("harbor", "jarvis-project-harbor"),
+        ("orchard", "jarvis-project-orchard"),
+    ] {
+        press(selector, cx);
+        draw(cx);
+        cx.update(|window, cx| {
+            let view = view.read(cx);
+            assert!(view.jarvis_shown());
+            assert_eq!(
+                view.jarvis.panel.opens(),
+                Some(&Open::Project(project.into()))
+            );
+            assert_eq!(front(view), before);
+            assert!(view.pending_navigation.is_none() && view.tab_row_drag.is_none());
+            assert!(view.focus.is_focused(window));
+        });
+    }
+}
+
+#[gpui::test]
+fn a_long_project_name_ends_inside_the_sidebar(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = window(cx);
+    let name = "harbor lights and the long northern breakwater";
+    view.update(cx, |view, _| {
+        view.sidebar_width = Some(218.);
+        view.jarvis.hold(filed(&[
+            ("here", "t0", name, ""),
+            ("here", "t1", "orchard", ""),
+        ]));
+        view.jarvis.show(false);
+    });
+    // As plain text, then as the name a press opens.
+    for urls in [vec![], vec!["http://jarvis.example"]] {
+        view.update(cx, |view, _| {
+            view.config.jarvis = urls
+                .into_iter()
+                .map(|url| url::Url::parse(url).unwrap())
+                .collect();
+        });
+        draw(cx);
+        let row = cx.debug_bounds("row-tab-t0").unwrap();
+        let sidebar = cx.debug_bounds("sidebar").unwrap();
+        cx.update(|_, cx| {
+            let probes = &cx.global::<TextProbes>().0;
+            let (long, short) = (probes[name].0, probes["orchard"].0);
+            assert!(long.right() <= sidebar.right(), "{long:?}");
+            assert!(long.bottom() <= row.top());
+            assert_eq!(long.left(), short.left());
+            assert_eq!(long.size.height, short.size.height);
+        });
+    }
+}

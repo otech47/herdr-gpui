@@ -1,4 +1,6 @@
 // Not a glob: the parent's `gpui::*` would bring `gpui::test` in over `#[test]`.
+#[cfg(any(target_os = "macos", windows))]
+use super::Open;
 use super::{Colors, theme_name};
 #[cfg(any(target_os = "macos", windows))]
 use crate::{HerdrWindow, sidebar::layout_tests};
@@ -69,6 +71,11 @@ fn asked(cx: &mut gpui::TestAppContext) -> (Entity<HerdrWindow>, &mut gpui::Visu
 #[cfg(any(target_os = "macos", windows))]
 fn posts(view: &Entity<HerdrWindow>, body: &str, cx: &mut gpui::VisualTestContext) {
     cx.update(|window, cx| view.update(cx, |view, cx| view.jarvis_posted(body, window, cx)));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn opens(view: &Entity<HerdrWindow>, open: Open, cx: &mut gpui::VisualTestContext) {
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_jarvis(open, window, cx)));
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -145,9 +152,49 @@ fn an_open_panel_rests_until_the_window_is_notified(cx: &mut gpui::TestAppContex
     assert_eq!(told(cx).as_deref(), Some("Nord"));
     view.update(cx, |_, cx| cx.notify());
     assert_eq!(told(cx).as_deref(), Some("Dracula"));
-    cx.update(|window, cx| view.update(cx, |view, cx| view.open_jarvis("busy", window, cx)));
+    opens(&view, Open::Request("busy".into()), cx);
     told(cx);
     view.read_with(cx, |view, _| assert_eq!(view.jarvis.panel.open, None));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[gpui::test]
+fn the_page_hears_once_which_request_or_project_to_show(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = asked(cx);
+    let hears = |cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |view, cx| {
+            let known = view.jarvis_known(view.jarvis.list().unwrap(), cx);
+            view.jarvis.panel.message(known)
+        })
+    };
+    // A press while the page still loads reaches it with the first message.
+    let name = r#"Orchard "north""#;
+    opens(&view, Open::Project(name.into()), cx);
+    posts(&view, r#"{"action":"loaded"}"#, cx);
+    view.update(cx, |view, cx| view.jarvis_loaded(PAGE, cx));
+    let first = hears(cx);
+    assert_eq!(first["project"], name);
+    assert!(
+        first
+            .to_string()
+            .contains(r#""project":"Orchard \"north\"""#)
+    );
+    assert!(first["open"].is_null() && first.get("kept").is_some());
+    assert_eq!(first["theme"]["name"], "Nord");
+    assert!(hears(cx)["project"].is_null());
+
+    opens(&view, Open::Request("busy".into()), cx);
+    let request = hears(cx);
+    assert_eq!(request["open"], "busy");
+    assert!(request["project"].is_null());
+    assert_eq!(request["focus"], false);
+
+    // Of two presses before the page hears, the last counts.
+    opens(&view, Open::Request("busy".into()), cx);
+    opens(&view, Open::Project("Harbor".into()), cx);
+    let last = hears(cx);
+    assert!(last["open"].is_null());
+    assert_eq!(last["project"], "Harbor");
 }
 
 #[cfg(any(target_os = "macos", windows))]

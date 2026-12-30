@@ -256,7 +256,9 @@ project_roots = []
 # Cmd-J moves the keyboard into it. It is hidden at first. A mark on the button
 # says when an answer or a question waits. Plan usage also comes from here: for
 # the status bar when SSH cannot reach a device, and for the marks of tabs whose
-# plan is used up. List the addresses in the order to ask them, up to four.
+# plan is used up. In the tabs view "by project", a press on a project's name
+# opens the project in the panel. List the addresses in the order to ask them,
+# up to four.
 # [jarvis]
 # urls = ["http://jarvis.example:8787"]
 

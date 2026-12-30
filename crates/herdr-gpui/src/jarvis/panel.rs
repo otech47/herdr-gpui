@@ -24,6 +24,15 @@ use url::Url;
 const LOAD_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
 const PATH: &str = "/panel/";
 
+/// What the page is asked to show.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Open {
+    /// A request, by its id.
+    Request(String),
+    /// A project, by its name.
+    Project(String),
+}
+
 /// One window's panel.
 #[derive(Default)]
 pub(crate) struct Panel {
@@ -40,8 +49,8 @@ pub(crate) struct Panel {
     told: Option<Known>,
     /// The window was notified since `told` was read.
     pub(crate) stale: bool,
-    /// A request for the page to show.
-    open: Option<String>,
+    /// What the page shows next. Of two presses before it hears, the last counts.
+    open: Option<Open>,
     /// The keyboard moves into the page once it can take it.
     focus: bool,
 }
@@ -124,9 +133,14 @@ impl Panel {
     /// What the page hears next. The first message to a page brings along what
     /// the one before it kept.
     fn message(&mut self, known: Known) -> serde_json::Value {
+        let (request, project) = match self.open.take() {
+            Some(Open::Request(id)) => (Some(id), None),
+            Some(Open::Project(name)) => (None, Some(name)),
+            None => (None, None),
+        };
         let mut message = serde_json::json!({
             "theme": known.theme, "hosts": known.hosts, "tab": known.tab,
-            "open": self.open.take(), "focus": std::mem::take(&mut self.focus),
+            "open": request, "project": project, "focus": std::mem::take(&mut self.focus),
         });
         if self.told.is_none() {
             message["kept"] = self.kept.clone().into();
@@ -140,6 +154,11 @@ impl Panel {
 impl Panel {
     pub(crate) fn ask(&mut self, base: Url) {
         self.asked = Some((base, Instant::now()));
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn opens(&self) -> Option<&Open> {
+        self.open.as_ref()
     }
 }
 
@@ -186,10 +205,15 @@ fn is_machine(list: &List, name: &str) -> bool {
 }
 
 impl HerdrWindow {
-    /// Whether the panel is on: the user turned it on, and `[jarvis]` says
-    /// where to read.
+    /// Whether the panel can be on: `[jarvis]` says where to read, and this
+    /// build shows pages.
+    pub(crate) fn jarvis_available(&self) -> bool {
+        EMBEDDED && !self.config.jarvis.is_empty()
+    }
+
+    /// Whether the panel is on: the user turned it on, and it can be.
     pub(crate) fn jarvis_shown(&self) -> bool {
-        EMBEDDED && self.jarvis.shown() && !self.config.jarvis.is_empty()
+        self.jarvis.shown() && self.jarvis_available()
     }
 
     /// Shows or hides the panel, in every window.
@@ -218,9 +242,10 @@ impl HerdrWindow {
         self.jarvis.panel.focus = true;
     }
 
-    /// Shows one request in the panel.
-    pub(crate) fn open_jarvis(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.jarvis.panel.open = Some(id.to_owned());
+    /// Shows one request or one project in the panel. The keyboard stays where
+    /// it is.
+    pub(crate) fn open_jarvis(&mut self, open: Open, window: &mut Window, cx: &mut Context<Self>) {
+        self.jarvis.panel.open = Some(open);
         self.set_jarvis(true, window, cx);
     }
 

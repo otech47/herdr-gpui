@@ -130,7 +130,7 @@ impl HerdrWindow {
             let endpoint = &self.endpoints[row.endpoint];
             let own = row.endpoint == self.selected_endpoint;
             if let Some(heading) = opens(position) {
-                elements.push(self.tab_group_line(heading, content_x, row_cx));
+                elements.push(self.tab_group_line(heading, content_x, row_cx, cx));
             }
             let device = (multi && matches!(view, TabsView::All | TabsView::ByProject))
                 .then_some(endpoint.label.as_str());
@@ -515,6 +515,7 @@ impl HerdrWindow {
         heading: Heading<'_>,
         content_x: f32,
         row_cx: &RowContext<'_>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let (key, label, screen) = match heading {
             Heading::Device(index) => {
@@ -524,6 +525,16 @@ impl HerdrWindow {
             }
             Heading::Project(name) => (format!("project-{name}"), name, None),
             Heading::Space(name) => (format!("space-{name}"), name, None),
+        };
+        let label = match heading {
+            Heading::Project(name) if self.jarvis_available() => {
+                self.jarvis_project(name, cx).into_any_element()
+            }
+            _ => div()
+                .min_w_0()
+                .truncate()
+                .child(label_text(label))
+                .into_any_element(),
         };
         let selector = format!("tabs-group-{key}");
         // The same size as the icon on the device row.
@@ -537,7 +548,7 @@ impl HerdrWindow {
             .px(px(content_x))
             .pt(px(row_cx.look.density.gap()))
             .text_color(rgb(row_cx.theme.muted))
-            .child(div().min_w_0().truncate().child(label_text(label)))
+            .child(label)
             .when_some(screen, |line, url| {
                 line.child(super::host_row::screen_link(
                     format!("tabs-screen-{key}"),
