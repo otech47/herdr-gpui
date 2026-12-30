@@ -39,6 +39,9 @@ RETRY_AFTER = 300
 TRIES = 12
 AGENT = re.compile(r"(^|/)(claude|codex|kimi-code|kimi|agent)$")
 HELPERS = ("ssh", "sh")
+# The laptop's end of the Studio's windows while the Studio refuses ssh. It runs in place of an ssh connection.
+STUDIO_WINDOW = "/.local/share/jarvis/desk/studio.py "
+THROUGH_JARVIS = "through Jarvis"
 
 
 def run(*args, timeout=30):
@@ -87,9 +90,24 @@ def agent_pids(root, table):
     return {pid for pid in descendants(root, table) if AGENT.search(table[pid][1])}
 
 
+def studio_through_jarvis():
+    """The terminals of the agents that the Studio's daemon lists. The ssh in ~/.local/bin on the laptop answers
+    this call through Jarvis while the Studio refuses ssh, and no call shows its processes then."""
+    ssh = Path.home() / ".local/bin/ssh"
+    if not ssh.exists():
+        return None, set()
+    try:
+        listed = json.loads(run(str(ssh), "oz-studio", "$HOME/.local/bin/herdr agent list").stdout)
+        return THROUGH_JARVIS, {agent["terminal_id"] for agent in listed["result"]["agents"]}
+    except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return None, set()
+
+
 def studio_server():
     """The Studio daemon's pid and its agent processes, or (None, set()) when it does not answer."""
     table = process_table(STUDIO)
+    if not table:
+        return studio_through_jarvis()
     servers = [pid for pid, (_, comm) in table.items() if comm.endswith("/herdr")]
     for pid in servers:
         agents = agent_pids(pid, table)
@@ -100,6 +118,12 @@ def studio_server():
 
 def app_children(app, table):
     return {pid: comm for pid, (ppid, comm) in table.items() if ppid == app}
+
+
+def is_helper(pid, comm):
+    if comm.rsplit("/", 1)[-1] in HELPERS or comm == "<defunct>":
+        return True
+    return STUDIO_WINDOW in run("ps", "-ww", "-o", "command=", "-p", str(pid)).stdout
 
 
 def lister():
@@ -255,7 +279,7 @@ def before_quit(app, on_studio):
     """What the checks after the relaunch compare against, or why the relaunch must not happen."""
     table = process_table()
     children = app_children(app, table)
-    foreign = {pid: comm for pid, comm in children.items() if comm.rsplit("/", 1)[-1] not in HELPERS}
+    foreign = {pid: comm for pid, comm in children.items() if not is_helper(pid, comm)}
     if foreign:
         return f"the app owns processes other than its ssh and sh helpers, stopping: {foreign}"
     local_server = local_server_pid()
@@ -326,8 +350,10 @@ def relaunch(before, on_studio, scratch):
     mini_after = mini_server_pid()
     print(f"local server pid after: {local_after}, mini server pid after: {mini_after or 'unreachable'}")
     print(f"agent processes still alive: {len(agents_before - lost)} of {len(agents_before)}")
-    studio_after, _ = (None, set()) if on_studio else studio_server()
-    studio_lost = studio_agents - set(process_table(STUDIO)) if studio_after else set()
+    studio_after, studio_alive = (None, set()) if on_studio else studio_server()
+    if studio_after and studio_after != THROUGH_JARVIS:
+        studio_alive = set(process_table(STUDIO))
+    studio_lost = studio_agents - studio_alive if studio_after else set()
     if not on_studio:
         print(f"studio server pid after: {studio_after or 'unreachable'}, studio agents still alive: {len(studio_agents - studio_lost)} of {len(studio_agents)}")
     if studio_before and studio_after != studio_before:
