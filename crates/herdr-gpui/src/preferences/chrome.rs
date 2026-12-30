@@ -103,6 +103,8 @@ pub enum TabsView {
     All,
     /// The same tabs, each device's under a line naming it.
     ByDevice,
+    /// The same tabs, each project's under a line naming it.
+    ByProject,
 }
 
 impl TabsView {
@@ -112,6 +114,7 @@ impl TabsView {
             Self::Device => "device",
             Self::All => "all",
             Self::ByDevice => "by device",
+            Self::ByProject => "by project",
         }
     }
 
@@ -120,7 +123,8 @@ impl TabsView {
         match self {
             Self::Device => Self::All,
             Self::All => Self::ByDevice,
-            Self::ByDevice => Self::Device,
+            Self::ByDevice => Self::ByProject,
+            Self::ByProject => Self::Device,
         }
     }
 
@@ -129,6 +133,7 @@ impl TabsView {
             "device" => Some(Self::Device),
             "all" => Some(Self::All),
             "by device" => Some(Self::ByDevice),
+            "by project" => Some(Self::ByProject),
             _ => None,
         }
     }

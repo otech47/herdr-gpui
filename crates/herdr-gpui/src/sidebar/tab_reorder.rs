@@ -80,8 +80,12 @@ impl HerdrWindow {
     /// The positions of the rows the row at `position` may land among. In
     /// the daemon's order those are its device's rows, as the list goes
     /// device by device. Under the attention sort they are the rows of its
-    /// rank, of its device alone where the view groups by device.
+    /// rank, of its device alone where the view groups by device. The view by
+    /// project has an order no daemon keeps, so a row there stays in its place.
     pub(super) fn drag_rows(&self, listed: &[ListedTab<'_>], position: usize) -> Range<usize> {
+        if self.lists_by_project() {
+            return position..position + 1;
+        }
         let (_, members) = self.tabs_and_switches();
         let grouped =
             |row: &ListedTab<'_>| members.contains_key(&(row.endpoint, row.tab.tab_id.as_str()));

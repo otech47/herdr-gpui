@@ -22,7 +22,7 @@ impl HerdrWindow {
     }
 
     fn tabs_options_count(&self) -> usize {
-        if self.endpoints.len() > 1 { 5 } else { 2 }
+        if self.endpoints.len() > 1 { 6 } else { 2 }
     }
 
     fn select_tabs_option(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -32,6 +32,7 @@ impl HerdrWindow {
             2 => self.sidebar_tabs_view = TabsView::Device,
             3 => self.sidebar_tabs_view = TabsView::All,
             4 => self.sidebar_tabs_view = TabsView::ByDevice,
+            5 => self.sidebar_tabs_view = TabsView::ByProject,
             _ => return,
         }
         self.sidebar_sections_modified = true;
@@ -83,6 +84,11 @@ impl HerdrWindow {
                 4,
                 "Group by device",
                 self.sidebar_tabs_view == TabsView::ByDevice,
+            ),
+            (
+                5,
+                "Group by project",
+                self.sidebar_tabs_view == TabsView::ByProject,
             ),
         ]
         .into_iter()

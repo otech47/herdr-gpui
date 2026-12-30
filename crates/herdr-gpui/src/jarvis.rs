@@ -95,11 +95,25 @@ struct Plan {
     windows: Vec<Window>,
 }
 
+/// The project and task Jarvis files an open tab's work under.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(crate) struct Filed {
+    host: String,
+    tab_id: String,
+    pane_id: String,
+    pub(crate) project: String,
+    /// Empty until Jarvis names the task.
+    pub(crate) task: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(crate) struct List {
     pub(crate) requests: Vec<Request>,
     #[serde(default)]
     pub(crate) devices: Vec<Device>,
+    /// Only the tabs Jarvis has filed. An older server sends none.
+    #[serde(default)]
+    tabs: Vec<Filed>,
     /// The numbers behind the limited marks of the phone's tabs.
     #[serde(default)]
     usage: Vec<Plan>,
@@ -124,6 +138,15 @@ impl List {
                     .any(|carried| carried.host == host && carried.tab_id == tab)
             })
             .min_by(|a, b| a.group.cmp(&b.group).then(b.updated.total_cmp(&a.updated)))
+    }
+
+    /// Where a tab is filed. A split tab can hold the work of several
+    /// projects, and the one of `pane` wins.
+    pub(crate) fn filed(&self, host: &str, tab: &str, pane: Option<&str>) -> Option<&Filed> {
+        let on_host = || self.tabs.iter().filter(|filed| filed.host == host);
+        on_host()
+            .find(|filed| Some(filed.pane_id.as_str()) == pane)
+            .or_else(|| on_host().find(|filed| filed.tab_id == tab))
     }
 
     /// Whether `agent`'s plan on `host` is used up. None when Jarvis has no

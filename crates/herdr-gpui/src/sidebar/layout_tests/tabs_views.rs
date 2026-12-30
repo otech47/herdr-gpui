@@ -1,5 +1,6 @@
-//! The tabs list's three views: the selected device's shown space, every
-//! device's space of that name in one list, and the same grouped by device.
+//! The tabs list's views: the selected device's shown space, every device's
+//! space of that name in one list, and the same grouped by device.
+//! `tabs_projects` covers the one grouped by project.
 
 use super::*;
 use crate::{NavigationTarget, controls::Command, preferences::TabsView};
@@ -127,7 +128,12 @@ fn the_device_view_lists_the_selected_devices_tabs_and_the_header_cycles_the_vie
     let toggle = cx.debug_bounds("tabs-options").unwrap();
     let label = cx.debug_bounds("header-label-tabs").unwrap();
     assert!(label.right() <= toggle.left());
-    for expected in [TabsView::All, TabsView::ByDevice, TabsView::Device] {
+    for expected in [
+        TabsView::All,
+        TabsView::ByDevice,
+        TabsView::ByProject,
+        TabsView::Device,
+    ] {
         click(cx, "tabs-options");
         draw(cx);
         click(
@@ -136,6 +142,7 @@ fn the_device_view_lists_the_selected_devices_tabs_and_the_header_cycles_the_vie
                 TabsView::Device => "tabs-option-2",
                 TabsView::All => "tabs-option-3",
                 TabsView::ByDevice => "tabs-option-4",
+                TabsView::ByProject => "tabs-option-5",
             },
         );
         draw(cx);

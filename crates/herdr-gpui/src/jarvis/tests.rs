@@ -43,6 +43,27 @@ fn a_tab_shows_what_needs_the_user_then_the_latest_request() {
 }
 
 #[test]
+fn a_tab_is_filed_by_its_pane_and_an_older_server_files_none() {
+    assert!(list(vec![]).filed("studio", "t1", None).is_none());
+    let tab = |tab: &str, pane: &str, project: &str| {
+        serde_json::json!({"host": "studio", "tab_id": tab, "pane_id": pane,
+            "project": project, "task": "pump"})
+    };
+    let list: List = serde_json::from_value(serde_json::json!({"requests": [], "tabs": [
+        tab("t1", "p1", "orchard"), tab("t1", "p2", "harbor")]}))
+    .unwrap();
+    let of = |host, id, pane| {
+        list.filed(host, id, pane)
+            .map(|filed| (filed.project.as_str(), filed.task.as_str()))
+    };
+    assert_eq!(of("studio", "t1", Some("p2")), Some(("harbor", "pump")));
+    assert_eq!(of("studio", "t1", Some("p3")), Some(("orchard", "pump")));
+    assert_eq!(of("studio", "t1", None), Some(("orchard", "pump")));
+    assert_eq!(of("studio", "t2", None), None);
+    assert_eq!(of("mini", "t1", Some("p1")), None);
+}
+
+#[test]
 fn an_answer_calls_until_it_is_days_old_and_a_question_until_it_is_answered() {
     let now = UNIX_EPOCH + OLD * 2;
     let recent = (OLD * 2).as_secs_f64() - 60.;

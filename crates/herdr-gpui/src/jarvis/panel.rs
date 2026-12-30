@@ -285,6 +285,18 @@ impl HerdrWindow {
         list.of_tab(&self.jarvis_host(list, endpoint)?.id, tab)
     }
 
+    /// The project and task of the tab on `endpoint` whose row stands for the
+    /// agent in `pane`.
+    pub(crate) fn jarvis_filed(
+        &self,
+        endpoint: usize,
+        tab: &str,
+        pane: Option<&str>,
+    ) -> Option<&super::Filed> {
+        let list = self.jarvis.list()?;
+        list.filed(&self.jarvis_host(list, endpoint)?.id, tab, pane)
+    }
+
     /// Whether `agent`'s plan on `endpoint` is used up, by the numbers Jarvis
     /// has for that device.
     pub(crate) fn jarvis_used_up(&self, endpoint: usize, agent: &str) -> Option<bool> {

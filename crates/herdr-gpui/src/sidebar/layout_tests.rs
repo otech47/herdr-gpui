@@ -83,6 +83,8 @@ mod tabs_attention_reorder;
 #[cfg(test)]
 mod tabs_options;
 #[cfg(test)]
+mod tabs_projects;
+#[cfg(test)]
 mod tabs_sort;
 #[cfg(test)]
 mod tabs_switch;

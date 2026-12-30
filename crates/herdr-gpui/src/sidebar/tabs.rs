@@ -15,12 +15,14 @@ use super::{
 };
 use crate::{HerdrWindow, NavigationTarget, preferences::TabsView, reorder::preview};
 use gpui::{prelude::*, *};
+use headings::Heading;
 use herdr_board::{CloseReady, TitleRequest, tab_lines};
 use lines::TabRow;
 use std::{ops::Range, time::Instant};
 
 pub(super) mod attention;
 mod elsewhere;
+mod headings;
 pub(in crate::sidebar) mod lines;
 pub(in crate::sidebar) mod switches;
 mod views;
@@ -78,29 +80,28 @@ impl HerdrWindow {
         }
         let multi = self.endpoints.len() > 1;
         let view = self.sidebar_tabs_view;
-        let grouped = view == TabsView::ByDevice && multi;
+        let headings = self.headings(listed, members);
+        // The line that opens at a row, where its group begins.
+        let opens = |position: usize| {
+            let headings = headings.as_ref()?;
+            let heading = headings.get(position)?;
+            let before = position.checked_sub(1).and_then(|at| headings.get(at));
+            (before != Some(heading)).then_some(*heading)
+        };
         let scroll = &self.sidebar_scroll[2];
         let keys: Vec<String> = listed
             .iter()
             .map(|row| row_key(&self.endpoints[row.endpoint].id, &row.tab.tab_id))
             .collect();
-        let endpoints: Vec<usize> = listed.iter().map(|row| row.endpoint).collect();
         // Each row's child index in the list, past the waiting rows and the
-        // device lines above it.
-        let children: Vec<usize> = {
-            let (mut group, mut next) = (None, lead);
-            endpoints
-                .iter()
-                .map(|&endpoint| {
-                    if grouped && group != Some(endpoint) {
-                        group = Some(endpoint);
-                        next += 1;
-                    }
-                    next += 1;
-                    next - 1
-                })
-                .collect()
-        };
+        // group lines above it.
+        let children: Vec<usize> = (0..listed.len())
+            .scan(lead, |next, position| {
+                let child = *next + usize::from(opens(position).is_some());
+                *next = child + 1;
+                Some(child)
+            })
+            .collect();
         let drag = self.tab_row_drag.as_ref().and_then(|drag| {
             let dragged = keys.iter().position(|key| *key == drag.key)?;
             let among = self.drag_rows(listed, dragged);
@@ -125,21 +126,14 @@ impl HerdrWindow {
         let mut sliding = false;
         let mut drop = Vec::new();
         elements.reserve(listed.len());
-        let mut group = None;
         for (position, (row, name)) in listed.iter().zip(&names).enumerate() {
             let endpoint = &self.endpoints[row.endpoint];
             let own = row.endpoint == self.selected_endpoint;
-            if grouped && group != Some(row.endpoint) {
-                group = Some(row.endpoint);
-                elements.push(tab_group_line(
-                    &endpoint.id,
-                    &endpoint.label,
-                    self.config.device_screen(&endpoint.id).cloned(),
-                    content_x,
-                    row_cx,
-                ));
+            if let Some(heading) = opens(position) {
+                elements.push(self.tab_group_line(heading, content_x, row_cx));
             }
-            let device = (view == TabsView::All && multi).then_some(endpoint.label.as_str());
+            let device = (multi && matches!(view, TabsView::All | TabsView::ByProject))
+                .then_some(endpoint.label.as_str());
             let agent = row
                 .snapshot
                 .agents
@@ -472,7 +466,7 @@ impl HerdrWindow {
                     ))
                     .tooltip(move |_, cx| {
                         cx.new(|_| crate::usage::Hint {
-                            text: "Tab order and device grouping".into(),
+                            text: "Tab order and grouping".into(),
                             foreground,
                             surface,
                         })
@@ -515,35 +509,43 @@ impl HerdrWindow {
                 this.open_tab_close(&close_id, window, cx);
             }))
     }
-}
 
-fn tab_group_line(
-    endpoint_id: &str,
-    label: &str,
-    screen: Option<url::Url>,
-    content_x: f32,
-    row_cx: &RowContext<'_>,
-) -> AnyElement {
-    let selector = format!("tabs-group-{endpoint_id}");
-    // The same size as the icon on the device row.
-    let icon = (row_cx.font.size * 0.85).round();
-    div()
-        .debug_selector(move || selector.clone())
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(super::HOST_GAP))
-        .px(px(content_x))
-        .pt(px(row_cx.look.density.gap()))
-        .text_color(rgb(row_cx.theme.muted))
-        .child(label_text(label))
-        .when_some(screen, |line, url| {
-            line.child(super::host_row::screen_link(
-                format!("tabs-screen-{endpoint_id}"),
-                url,
-                icon,
-                row_cx.theme,
-            ))
-        })
-        .into_any_element()
+    fn tab_group_line(
+        &self,
+        heading: Heading<'_>,
+        content_x: f32,
+        row_cx: &RowContext<'_>,
+    ) -> AnyElement {
+        let (key, label, screen) = match heading {
+            Heading::Device(index) => {
+                let endpoint = &self.endpoints[index];
+                let screen = self.config.device_screen(&endpoint.id).cloned();
+                (endpoint.id.clone(), endpoint.label.as_str(), screen)
+            }
+            Heading::Project(name) => (format!("project-{name}"), name, None),
+            Heading::Space(name) => (format!("space-{name}"), name, None),
+        };
+        let selector = format!("tabs-group-{key}");
+        // The same size as the icon on the device row.
+        let icon = (row_cx.font.size * 0.85).round();
+        div()
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(super::HOST_GAP))
+            .px(px(content_x))
+            .pt(px(row_cx.look.density.gap()))
+            .text_color(rgb(row_cx.theme.muted))
+            .child(div().min_w_0().truncate().child(label_text(label)))
+            .when_some(screen, |line, url| {
+                line.child(super::host_row::screen_link(
+                    format!("tabs-screen-{key}"),
+                    url,
+                    icon,
+                    row_cx.theme,
+                ))
+            })
+            .into_any_element()
+    }
 }

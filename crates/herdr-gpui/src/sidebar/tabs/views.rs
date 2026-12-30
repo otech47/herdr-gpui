@@ -26,7 +26,7 @@ impl HerdrWindow {
     /// then in the views across devices each other device's space of that name.
     /// The attention sort reorders them by their settled place, the daemon's
     /// order breaking ties, and keeps each device's rows together when the
-    /// view groups them.
+    /// view groups them. The view by project groups the rows after either sort.
     pub(crate) fn listed_tabs(&self) -> Vec<ListedTab<'_>> {
         self.tabs_and_switches().0
     }
@@ -54,6 +54,9 @@ impl HerdrWindow {
             listed.sort_by_cached_key(|row| order.iter().position(|&index| index == row.endpoint));
         }
         let members = super::switches::group(&mut listed);
+        if self.lists_by_project() {
+            listed = self.by_project(&listed, &members);
+        }
         (listed, members)
     }
 

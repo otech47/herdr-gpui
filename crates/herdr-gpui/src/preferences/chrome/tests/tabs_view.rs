@@ -5,7 +5,12 @@ use super::*;
 fn the_tabs_view_round_trips_and_an_unknown_one_is_the_default() {
     let directory = TestDirectory::new();
     let path = directory.0.join("preferences.json");
-    for view in [TabsView::Device, TabsView::All, TabsView::ByDevice] {
+    for view in [
+        TabsView::Device,
+        TabsView::All,
+        TabsView::ByDevice,
+        TabsView::ByProject,
+    ] {
         let chrome = Chrome {
             tabs_view: view,
             ..Chrome::default()
@@ -29,5 +34,6 @@ fn the_tabs_view_round_trips_and_an_unknown_one_is_the_default() {
     assert_eq!(read_chrome(&path).unwrap().tabs_view, TabsView::Device);
     assert_eq!(TabsView::Device.next(), TabsView::All);
     assert_eq!(TabsView::All.next(), TabsView::ByDevice);
-    assert_eq!(TabsView::ByDevice.next(), TabsView::Device);
+    assert_eq!(TabsView::ByDevice.next(), TabsView::ByProject);
+    assert_eq!(TabsView::ByProject.next(), TabsView::Device);
 }
