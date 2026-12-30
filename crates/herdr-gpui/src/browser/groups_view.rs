@@ -100,9 +100,18 @@ impl HerdrWindow {
     }
 
     /// Saves each of this window's layouts that changed, for the next start.
+    /// Compares with what this window saved last, not with what is saved now:
+    /// two windows that show one workspace differently would otherwise
+    /// overwrite each other on every tick.
     pub(crate) fn save_group_layouts(&mut self, cx: &mut Context<Self>) {
-        for (key, layout) in &self.browser.layouts {
-            super::Layouts::record(cx, key, layout.saved());
+        let browser = &mut self.browser;
+        for (key, layout) in &browser.layouts {
+            let layout = layout.saved();
+            if browser.recorded.get(key) == Some(&layout) {
+                continue;
+            }
+            super::Layouts::record(cx, key, layout.clone());
+            browser.recorded.insert(key.clone(), layout);
         }
     }
 

@@ -33,6 +33,9 @@ pub(crate) struct Browser {
     /// Layouts saved before this window opened, restored the first time it
     /// shows each workspace.
     pub(crate) saved: HashMap<(Scope, String), SavedLayout>,
+    /// What this window saved last for each workspace, `None` once it forgot
+    /// the workspace's layout.
+    pub(super) recorded: HashMap<(Scope, String), Option<SavedLayout>>,
     /// The workspace whose layout was just restored, whose group in use is
     /// taken back to its tab once, rather than following wherever the
     /// daemon's focus was left.
@@ -80,6 +83,7 @@ impl Browser {
         Self {
             layouts: HashMap::new(),
             saved: super::Layouts::snapshot(cx),
+            recorded: HashMap::new(),
             restored: None,
             fallback_group: group_ids.next(),
             group_ids,
@@ -345,6 +349,9 @@ impl HerdrWindow {
         }
         self.browser
             .layouts
+            .retain(|(saved, workspace), _| saved != &scope || !closed.contains(workspace));
+        self.browser
+            .recorded
             .retain(|(saved, workspace), _| saved != &scope || !closed.contains(workspace));
         super::Layouts::forget_workspaces(cx, &scope, &closed);
         if !store(cx).is_some_and(|store| store.has_workspaces(&scope, &closed)) {

@@ -230,6 +230,33 @@ fn a_saved_layout_comes_back_and_changes_are_recorded(cx: &mut gpui::TestAppCont
 }
 
 #[gpui::test]
+fn a_window_leaves_the_layout_another_window_saved(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = window(cx);
+    run(&view, cx, Command::SplitEditor);
+    cx.update(|_, cx| view.update(cx, |view, cx| view.save_group_layouts(cx)));
+    let key = view.read_with(cx, |view, _| view.browser_key().unwrap());
+    let recorded = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::browser::Layouts::snapshot(cx).remove(&key))
+    };
+    let mine = recorded(cx).unwrap();
+    // Another window shows the same workspace with another tab.
+    let other: crate::browser::groups::SavedLayout = serde_json::from_str(
+        r#"{"groups":[{"pick":{"kind":"herdr","id":"t1"},"share":1.0}],"active":0}"#,
+    )
+    .unwrap();
+    assert_ne!(mine, other);
+    cx.update(|_, cx| crate::browser::Layouts::record(cx, &key, Some(other.clone())));
+    // This window did not change, so its next ticks save nothing.
+    cx.update(|_, cx| view.update(cx, |view, cx| view.save_group_layouts(cx)));
+    assert_eq!(recorded(cx), Some(other.clone()));
+    // Its next change is saved.
+    run(&view, cx, Command::SplitEditor);
+    cx.update(|_, cx| view.update(cx, |view, cx| view.save_group_layouts(cx)));
+    let changed = recorded(cx).unwrap();
+    assert!(changed != other && changed != mine);
+}
+
+#[gpui::test]
 fn a_split_opens_from_the_right_and_a_close_folds_away(cx: &mut gpui::TestAppContext) {
     let (view, cx) = window(cx);
     cx.update(|_, cx| view.update(cx, |view, _| view.browser.group_motion.enable()));
