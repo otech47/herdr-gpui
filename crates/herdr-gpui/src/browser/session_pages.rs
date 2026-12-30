@@ -30,9 +30,6 @@ impl HerdrWindow {
             .iter()
             .enumerate()
             .find_map(|(index, endpoint)| {
-                if &super::scope(endpoint) != scope {
-                    return None;
-                }
                 let live = if index == self.selected_endpoint {
                     &self.live
                 } else {
@@ -43,11 +40,13 @@ impl HerdrWindow {
                     .panes
                     .iter()
                     .find(|candidate| candidate.pane_id == pane)?;
-                snapshot
+                let tab = snapshot
                     .tabs
                     .iter()
-                    .find(|tab| tab.tab_id == pane.tab_id && tab.workspace_id == workspace)
-                    .map(|tab| Pick::Herdr(tab.tab_id.clone()))
+                    .find(|tab| tab.tab_id == pane.tab_id && tab.workspace_id == workspace)?;
+                // Keep the scope last: resolving it reads the environment and builds a path, and
+                // this runs on every tick for each page whose session closed.
+                (&super::scope(endpoint) == scope).then(|| Pick::Herdr(tab.tab_id.clone()))
             })
     }
 
