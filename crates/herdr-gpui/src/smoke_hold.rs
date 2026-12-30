@@ -1,7 +1,8 @@
 //! A sidebar fixture that stays open for looking at natively: two devices
 //! sharing a space, the tabs list in one of its views. `--sidebar-test`
-//! with `HERDR_TEST_SIDEBAR_HOLD` set to `all`, `by-device` or `device`,
-//! and `HERDR_TEST_SIDEBAR_SORT` set to `attention` for the sorted list.
+//! with `HERDR_TEST_SIDEBAR_HOLD` set to `all`, `by-device`, `by-project` or
+//! `device`, and `HERDR_TEST_SIDEBAR_SORT` set to `attention` for the sorted
+//! list.
 //! `HERDR_TEST_CLOSE_READY` gives two resting tabs a close suggestion, one
 //! of them above a title request.
 
@@ -21,6 +22,7 @@ pub(super) fn held_view() -> Option<TabsView> {
         match std::env::var("HERDR_TEST_SIDEBAR_HOLD").ok()?.as_str() {
             "all" => TabsView::All,
             "by-device" => TabsView::ByDevice,
+            "by-project" => TabsView::ByProject,
             _ => TabsView::Device,
         },
     )
@@ -166,6 +168,40 @@ fn populate(this: &mut HerdrWindow, view: TabsView) -> Result<()> {
     this.endpoints.push(remote);
     this.monitoring
         .seed(Host::Ssh("unused".into()), watchers(&[("r2", "codex")]));
+    if view == TabsView::ByProject {
+        file_tabs(this)?;
+    }
+    Ok(())
+}
+
+/// Files most of the agents' tabs under two projects, as Jarvis would. It names
+/// their panes, which `HERDR_TEST_SWITCH` leaves alone.
+fn file_tabs(this: &mut HerdrWindow) -> Result<()> {
+    let filed = |host: &str, pane: &str, project: &str, task: &str| {
+        serde_json::json!({"host": host, "tab_id": "", "pane_id": pane,
+            "project": project, "task": task})
+    };
+    let mut list: crate::jarvis::List = serde_json::from_value(serde_json::json!({
+        "requests": [],
+        "devices": [
+            {"id": "here", "name": "Studio", "machine": "here"},
+            {"id": "mini", "name": "Mini", "machine": "mini"},
+        ],
+        "tabs": [
+            filed("here", "tp0", "Orchard", "pump"),
+            filed("here", "tp1", "Orchard", "fence"),
+            filed("here", "tp2", "Harbor lights and the long northern breakwater", "bulbs"),
+            filed("here", "tp3", "Orchard", "pump"),
+            filed("here", "tp6", "Harbor lights and the long northern breakwater", "permit"),
+            filed("mini", "rp0", "Orchard", "pump"),
+            filed("mini", "rp2", "Harbor lights and the long northern breakwater", "bulbs"),
+        ],
+    }))?;
+    list.machine = Some("here".into());
+    // Without an address the window drops the list it holds.
+    this.config.jarvis = vec![url::Url::parse("http://jarvis.example")?];
+    this.jarvis.hold(list);
+    this.jarvis.show(false);
     Ok(())
 }
 

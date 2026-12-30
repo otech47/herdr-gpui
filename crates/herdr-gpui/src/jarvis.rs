@@ -520,7 +520,7 @@ impl Jarvis {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "integration-test"))]
 impl Jarvis {
     /// Shows a fixed list with no reader behind it.
     pub(crate) fn hold(&mut self, list: List) {
