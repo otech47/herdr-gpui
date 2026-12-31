@@ -70,7 +70,7 @@ app-diagnostics failures --app herdr-gpui --since 2d    # the errors the app sho
 python3 .agents/diagnostics.py activity --mac oz-mbp    # one Mac, as JSON, with x and y of each press
 ```
 
-Each Mac keeps its own record. The command asks all three, over ssh for the other two, and its last line names each Mac whose record is missing from the answer. A MacBook that sleeps is one of them, so ask again when it is awake. The Mini has no app and so no record. The query only reads.
+Each Mac keeps its own record. The command asks all three, over ssh for the other two, and its last line names each Mac whose record is missing from the answer. While the MacBook sleeps, the Studio answers from the copy that studio-hub takes every ten minutes, and that last line says when the copy ends.
 
 | kind | what it says |
 | --- | --- |
