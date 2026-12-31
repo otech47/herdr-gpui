@@ -265,6 +265,7 @@ impl HerdrWindow {
         div()
             .id(id)
             .debug_selector(move || id.into())
+            .capture_any_mouse_down(crate::activity::control(id))
             .px(px(12.))
             .py(px(6.))
             .rounded(px(crate::config::corners::CONTROL))

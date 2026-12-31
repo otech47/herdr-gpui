@@ -89,7 +89,12 @@ fn open_deferred(cx: &mut App) {
             app_owns_titlebar_drag: cfg!(target_os = "macos"),
             ..Default::default()
         },
-        |window, cx| cx.new(|cx| LogWindow::new(window, cx)),
+        |window, cx| {
+            cx.new(|cx| {
+                crate::activity::watch("logs", window, cx);
+                LogWindow::new(window, cx)
+            })
+        },
     ) {
         Ok(handle) => cx.set_global(LogWindowHandle(Some(handle))),
         Err(_) => tracing::error!("Unable to open log window"),
@@ -413,6 +418,7 @@ fn button(id: &'static str, label: impl Into<SharedString>, theme: &Theme) -> St
     div()
         .id(id)
         .debug_selector(move || id.into())
+        .capture_any_mouse_down(crate::activity::control(id))
         .px_2()
         .py_1()
         .rounded(px(crate::config::corners::CONTROL))
@@ -486,6 +492,7 @@ impl Render for LogWindow {
             .key_context("LogWindow")
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &Close, window, _| window.remove_window()))
+            .capture_any_mouse_down(crate::activity::region("window"))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.level_menu = None;
                 window.focus(&this.search.read(cx).focus.clone(), cx);

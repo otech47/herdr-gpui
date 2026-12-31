@@ -1636,6 +1636,18 @@ waits on the disk; lines that cannot be queued or written are counted as dropped
 in the window's status bar. Without `XDG_STATE_HOME` or `HOME` (as on a default
 Windows setup) nothing is saved and the window says so.
 
+## Activity
+
+The app keeps a record of what you do in it in
+`$XDG_STATE_HOME/herdr/gpui/activity.sqlite` (falling back to `~/.local/state`),
+readable only by you on Unix: the commands you run and how you started them,
+where you press, windows that open, close, show, hide or change focus, and the
+errors you are shown. It holds names from the app's own code and positions only,
+never terminal output, typed or copied text, searches, page addresses, or
+workspace and tab names. An error keeps the fixed words it begins with. Events
+older than 30 days are deleted, and at most 100,000 are kept. Nothing is
+uploaded. Native test modes keep no record.
+
 ## Supported
 
 - Workspace/worktree sidebar with main-checkout parents, indented linked

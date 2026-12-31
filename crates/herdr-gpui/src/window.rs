@@ -13,7 +13,7 @@ mod file_drop;
 mod file_links;
 mod find;
 mod flash;
-pub(crate) use flash::Flash;
+pub(crate) use flash::{Flash, Tone};
 mod image_source;
 mod images;
 mod input;

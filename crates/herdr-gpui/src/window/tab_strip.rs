@@ -229,6 +229,7 @@ impl HerdrWindow {
                     Pick::Herdr(id.clone()),
                     div()
                         .id(SharedString::from(format!("tab-{id}")))
+                        .capture_any_mouse_down(crate::activity::control("tab"))
                         .debug_selector({
                             let id = id.clone();
                             move || slot.selector(&format!("tab-{id}"))
@@ -297,6 +298,7 @@ impl HerdrWindow {
                         .child(
                             div()
                                 .id("close-tab")
+                                .capture_any_mouse_down(crate::activity::control("close-tab"))
                                 .debug_selector({
                                     let id = id.clone();
                                     move || slot.selector(&format!("close-tab-{id}"))
@@ -440,6 +442,7 @@ impl HerdrWindow {
                     .on_drag(ThumbDrag(slot.id), |_, _, _, cx| cx.new(|_| EmptyView))
             }));
         div()
+            .capture_any_mouse_down(crate::activity::region("tab row"))
             .flex()
             .flex_none()
             .relative()
@@ -621,6 +624,7 @@ impl HerdrWindow {
         div()
             .id(SharedString::from(slot.selector(id)))
             .debug_selector(move || slot.selector(id))
+            .capture_any_mouse_down(crate::activity::control(id))
             .w(px(30.))
             .min_h(px(TAB_HEIGHT))
             .flex_none()
@@ -793,6 +797,7 @@ impl HerdrWindow {
             .min_h_0()
             .min_w_0()
             .children(self.render_session_pages(slot, window, cx))
+            .capture_any_mouse_down(crate::activity::region("page"))
             .child(body);
         let bottom = self.tab_bar_position() == TabBarPosition::Bottom;
         let share = (self.is_split() || !self.folding_groups().is_empty())

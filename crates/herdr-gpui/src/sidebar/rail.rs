@@ -364,6 +364,7 @@ impl HerdrWindow {
         div()
             .id("sidebar-rail")
             .debug_selector(|| "sidebar-rail".into())
+            .capture_any_mouse_down(crate::activity::region("sidebar"))
             .relative()
             .w(px(width))
             .flex_none()

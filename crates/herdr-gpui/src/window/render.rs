@@ -55,6 +55,7 @@ impl HerdrWindow {
 impl Render for HerdrWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.restore_menu_focus(window, cx);
+        crate::activity::errors(self, window, cx);
         if std::mem::take(&mut self.attention_dirty) {
             self.settle_attention();
         }
@@ -206,6 +207,7 @@ impl Render for HerdrWindow {
         let copy_badge = self.render_copy_mode_badge(surface.as_deref(), terminal_gap);
         let terminal = div()
             .id("terminal")
+            .capture_any_mouse_down(crate::activity::region("terminal"))
             .debug_selector(|| "terminal".into())
             .pl(px(terminal_gap))
             .when(self.hovered_terminal_link, |terminal| {
@@ -674,6 +676,7 @@ impl Render for HerdrWindow {
                 canvas(
                     |_, _, _| (),
                     move |_, _, window, _| {
+                        window.on_mouse_event(crate::activity::press);
                         let scroll_entity = entity.clone();
                         window.on_mouse_event(move |_: &ScrollWheelEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {
@@ -698,6 +701,7 @@ impl Render for HerdrWindow {
                 }),
             )
             .on_action(cx.listener(|this, action: &RunCommand, window, cx| {
+                crate::activity::via(crate::activity::Via::MenuBar, cx);
                 this.command(action.command, window, cx);
             }))
             .on_action(cx.listener(|_, _: &Minimize, window, _| {

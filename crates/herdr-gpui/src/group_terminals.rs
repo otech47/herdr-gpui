@@ -634,6 +634,7 @@ impl HerdrWindow {
         div()
             .id(SharedString::from(slot.selector(name)))
             .debug_selector(move || slot.selector(name))
+            .capture_any_mouse_down(crate::activity::region("terminal"))
             .flex_1()
             .min_h_0()
             .min_w_0()

@@ -155,6 +155,7 @@ fn open_with(
                 view._appearance = Some(cx.observe_window_appearance(window, |view, _, cx| {
                     view.apply_window_appearance(cx);
                 }));
+                crate::activity::watch("settings", window, cx);
             });
             let weak = model.downgrade();
             window.on_window_should_close(cx, move |window, cx| {
@@ -634,9 +635,12 @@ impl Render for SettingsWindow {
         let theme = &self.theme;
         let root = div()
             .key_context("SettingsWindow")
+            .capture_any_mouse_down(crate::activity::region("window"))
             .relative()
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, action: &crate::RunCommand, window, cx| {
+                crate::activity::via(crate::activity::Via::MenuBar, cx);
+                crate::activity::command(action.command, true, window, cx);
                 match action.command {
                     crate::controls::Command::Settings => window.activate_window(),
                     crate::controls::Command::NewWindow => {

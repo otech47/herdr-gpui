@@ -658,10 +658,12 @@ impl HerdrWindow {
         let (id, configured_action) = match action {
             Action::Native(command) => {
                 self.dismiss_menu(window, cx);
+                crate::activity::via(crate::activity::Via::Palette, cx);
                 self.command(command, window, cx);
                 return;
             }
             Action::Project(project) => {
+                crate::activity::from_palette("open_project", window, cx);
                 self.activate_project(project, window, cx);
                 return;
             }
@@ -670,6 +672,7 @@ impl HerdrWindow {
                 boot,
                 target,
             } => {
+                crate::activity::from_palette("go_to", window, cx);
                 match self.go_to_ready(&endpoint, &boot, target.as_deref()) {
                     Ok(selected) => {
                         self.dismiss_menu(window, cx);
@@ -688,7 +691,10 @@ impl HerdrWindow {
                 }
                 return;
             }
-            Action::Configured(id, action) => (id, action),
+            Action::Configured(id, action) => {
+                crate::activity::from_palette("custom_command", window, cx);
+                (id, action)
+            }
         };
         let result = (|| {
             if !self.input_ready() {

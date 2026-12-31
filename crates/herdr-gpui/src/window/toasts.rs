@@ -270,6 +270,7 @@ impl HerdrWindow {
                             let endpoint_id = endpoint.id.clone();
                             move || format!("toast-{endpoint_id}-{id}")
                         })
+                        .capture_any_mouse_down(crate::activity::region("notification"))
                         .occlude()
                         .w_full()
                         .flex_none()

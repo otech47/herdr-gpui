@@ -615,6 +615,7 @@ impl HerdrWindow {
         let panel = div()
             .id("jarvis-panel")
             .debug_selector(|| "jarvis-panel".into())
+            .capture_any_mouse_down(crate::activity::region("jarvis panel"))
             .flex()
             .flex_none()
             .h_full()

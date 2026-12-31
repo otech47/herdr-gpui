@@ -92,6 +92,7 @@ impl HerdrWindow {
         let pane = pane.to_owned();
         div()
             .id(SharedString::from(selector.clone()))
+            .capture_any_mouse_down(crate::activity::control("title-refresh"))
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()

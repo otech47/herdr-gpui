@@ -56,11 +56,13 @@ impl HerdrWindow {
                 && let Some(index) = self.launcher_for(keystroke)
             {
                 cx.stop_propagation();
+                crate::activity::action("launcher", Some(index + 1), window, cx);
                 self.open_launcher(index, window, cx);
             } else if self.menu.page.is_none()
                 && let Some((id, action)) = self.custom_command(keystroke, false)
             {
                 cx.stop_propagation();
+                crate::activity::action("custom_command", None, window, cx);
                 self.invoke_custom_command(&id, action, cx);
             }
             return;
@@ -77,6 +79,7 @@ impl HerdrWindow {
                 if self.menu.page.is_some() {
                     self.dismiss_menu(window, cx);
                 }
+                crate::activity::action("custom_command", None, window, cx);
                 self.invoke_custom_command(&id, action, cx);
             }
             return;

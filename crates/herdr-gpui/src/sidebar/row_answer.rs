@@ -46,12 +46,12 @@ impl HerdrWindow {
             };
             let hint = close_ready::hint(&answer.label, reason.map(AsRef::as_ref));
             let (tab, answer) = (tab.to_owned(), answer.clone());
-            button(format!("{name}-{key}"), icon, color, hint, size, theme).on_click(cx.listener(
-                move |this, _, window, cx| {
+            button(format!("{name}-{key}"), icon, color, hint, size, theme)
+                .capture_any_mouse_down(crate::activity::control(name))
+                .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.answer(endpoint, &tab, &answer, window, cx);
-                },
-            ))
+                }))
         });
         let pair = div()
             .id(SharedString::from(selector.clone()))

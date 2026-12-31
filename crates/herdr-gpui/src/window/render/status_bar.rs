@@ -18,6 +18,7 @@ impl HerdrWindow {
         div()
             .id("connection-status")
             .debug_selector(|| "connection-status".into())
+            .capture_any_mouse_down(crate::activity::region("status bar"))
             .flex()
             .flex_none()
             .h(px((self.config.ui.size * 1.5 + 4.).max(22.)))

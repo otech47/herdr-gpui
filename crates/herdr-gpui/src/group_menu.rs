@@ -173,6 +173,7 @@ impl HerdrWindow {
                 div()
                     .id(("group-menu-action", index))
                     .debug_selector(move || format!("group-menu-{action:?}"))
+                    .capture_any_mouse_down(crate::activity::control(action.label()))
                     .when(index > 0 && action.starts_section(), |row| {
                         row.mt(px(4.)).border_t_1().border_color(rgb(theme.active))
                     })

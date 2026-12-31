@@ -3,6 +3,7 @@
 
 mod about;
 mod actions;
+mod activity;
 mod agent_models;
 mod agent_notes;
 mod agent_sessions;

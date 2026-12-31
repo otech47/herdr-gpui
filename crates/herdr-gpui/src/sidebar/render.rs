@@ -438,6 +438,7 @@ impl HerdrWindow {
                     },
                 )
                 .id(SharedString::from(format!("workspace-{endpoint_id}-{id}")))
+                .capture_any_mouse_down(crate::activity::control("workspace"))
                 .when(multi, |row| {
                     row.debug_selector(|| format!("workspace-{endpoint_id}-{id}"))
                 })
@@ -570,6 +571,7 @@ impl HerdrWindow {
                     .when_some(pill, |row, pill| row.child(pill))
                     .when(gap > 0., |row| row.mt(px(gap)))
                     .id(SharedString::from(format!("agent-{endpoint_id}-{id}")))
+                    .capture_any_mouse_down(crate::activity::control("agent"))
                     .when_some(model, |row, model| {
                         row.tooltip(model)
                             .tooltip_show_delay(crate::agent_models::SHOW_DELAY)
@@ -628,6 +630,7 @@ impl HerdrWindow {
         div()
             .id("sidebar")
             .debug_selector(|| "sidebar".into())
+            .capture_any_mouse_down(crate::activity::region("sidebar"))
             .relative()
             .w(px(width))
             .flex_none()

@@ -259,6 +259,7 @@ impl HerdrWindow {
         let selected = self.menu.github_selected == Some(action);
         div()
             .id(action.id())
+            .capture_any_mouse_down(crate::activity::control(action.id()))
             .debug_selector(move || action.id().into())
             .flex_none()
             .px(px(12.))

@@ -131,6 +131,7 @@ pub(crate) fn open_window(
                     });
                 }
                 crate::window_state::WindowState::observe(window, desktop, cx);
+                crate::activity::watch("main", window, cx);
                 view
             })
         },
@@ -324,6 +325,7 @@ pub(crate) fn run() -> std::process::ExitCode {
             keychain_grants.install(cx);
             // Only the user's own app answers agents; native test modes stay private.
             if mode == LaunchMode::Normal {
+                crate::activity::install(cx);
                 crate::control::install(cx);
                 crate::window::system_notifications::install(cx);
             }

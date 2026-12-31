@@ -285,6 +285,7 @@ impl HerdrWindow {
         div()
             .id(label)
             .debug_selector(move || format!("workspace-menu-{label}"))
+            .capture_any_mouse_down(crate::activity::control(label))
             .mx(px(2.))
             .min_h(px(self.config.ui.line_height() + 12.))
             .px(px(ROW_INSET))

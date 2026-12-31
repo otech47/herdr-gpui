@@ -133,6 +133,7 @@ impl HerdrWindow {
         div()
             .id(id)
             .debug_selector(move || slot.selector(id))
+            .capture_any_mouse_down(crate::activity::control(id))
             .size(px(24.))
             .flex_none()
             .flex()

@@ -319,6 +319,7 @@ impl HerdrWindow {
             .when_some(refresh, |row, refresh| row.child(refresh))
             .when_some(conversation, |row, button| row.child(button))
             .id(SharedString::from(format!("tab-{endpoint_id}-{id}")))
+            .capture_any_mouse_down(crate::activity::control("tab"))
             .when_some(model, |row, model| {
                 row.tooltip(model)
                     .tooltip_show_delay(crate::agent_models::SHOW_DELAY)
@@ -491,6 +492,7 @@ impl HerdrWindow {
         let close_id = id.to_owned();
         div()
             .id(SharedString::from(selector.clone()))
+            .capture_any_mouse_down(crate::activity::control("close-tab"))
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()

@@ -207,6 +207,7 @@ impl HerdrWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        crate::activity::command(command, self.menu.page.is_none(), window, cx);
         if self.menu.page.is_some() {
             return;
         }

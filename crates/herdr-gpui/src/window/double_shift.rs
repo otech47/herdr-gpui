@@ -89,6 +89,8 @@ impl HerdrWindow {
             && self.split_drag.is_none()
             && self.scrollbar_drag.is_none();
         if self.shift_taps.changed(event, eligible, Instant::now()) {
+            crate::activity::via(crate::activity::Via::Shortcut, cx);
+            crate::activity::command(crate::controls::Command::Palette, true, window, cx);
             self.open_palette(crate::palette::Filter::All, window, cx);
         }
     }

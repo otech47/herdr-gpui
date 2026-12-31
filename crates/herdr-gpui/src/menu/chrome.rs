@@ -529,6 +529,7 @@ impl HerdrWindow {
                 panel = panel.child(
                     div()
                         .id(item)
+                        .capture_any_mouse_down(crate::activity::control(item))
                         .debug_selector(move || format!("menu-{item}"))
                         .min_h(px(font.line_height() + 12.))
                         .px(px(8.))
@@ -699,6 +700,7 @@ impl HerdrWindow {
         });
         div()
             .id("menu-overlay")
+            .capture_any_mouse_down(crate::activity::dialog(page))
             .absolute()
             .inset_0()
             .when(dims, |overlay| {

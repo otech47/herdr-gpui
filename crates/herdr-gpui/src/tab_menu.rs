@@ -324,6 +324,7 @@ impl HerdrWindow {
                     div()
                         .id(("tab-menu-action", index))
                         .debug_selector(move || format!("tab-menu-{index}"))
+                        .capture_any_mouse_down(crate::activity::control(label))
                         .min_h(px(self.config.ui.line_height() + 12.))
                         .px(px(8.))
                         .flex()
