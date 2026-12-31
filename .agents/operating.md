@@ -20,7 +20,7 @@ The Mini also runs `herdr-board-server` from this repository, as the launch agen
 | oz-ms, the Mac Studio | the daemon that runs nearly every agent session, from `~/.local/bin/herdr`, and a second copy of the app with its own signing keychain | ssh alias `oz-studio`, saved in the app as device "Studio", endpoint id `ssh:b5b318656ee02cc992706a4dae809c32` |
 | oz-mac-mini | the daemon only, from a copy of the same `herdr` binary at `~/.local/bin/herdr` | ssh alias `oz-mini`, saved in the app as device "Mini", endpoint id `ssh:93d87f03a0dd2de8c4df77aa633270d0` |
 
-The app runs on the MacBook, where Oscar works, and on the Studio, where he watches the Studio's daemon on its own screen. The Studio's app is opened on demand and is not a login item. It shows the Studio's daemon as the device "Local". The MacBook's daemon, started by the app on 2026-10-05, reports no detached-daemon support, so `herdr machine add oz-mbp` on the Studio refuses it until that daemon restarts. The Mini has no app and no signing keychain. The Studio's checkout of this repository is on upstream `main` with a `laptop` remote, and the Studio builds the app in the plain clone `~/.agents/worktrees/herdr-gpui/studio-app`, detached at the commit the MacBook runs. The app keeps ssh connections to each remote daemon: one `herdr remote-client-bridge` per window plus helper shells. After a reboot the first bridge starts that Mac's daemon, detached in its own session with its standard streams on `/dev/null`, so the daemon outlives the app and the ssh session that started it. Updating a remote daemon means copying a new binary there and restarting it, which Oscar does.
+The app runs on the MacBook, where Oscar works, and on the Studio, where he watches the Studio's daemon on its own screen. The Studio's app is opened on demand and is not a login item. It shows the Studio's daemon as the device "Local". The MacBook's daemon, started by the app on 2026-10-05, reports no detached-daemon support, so `herdr machine add oz-mbp` on the Studio refuses it until that daemon restarts. The Mini has no app and no signing keychain. The Studio's checkout of this repository, `~/projects/herdr-gpui`, is on `ol/main`, which tracks the fork's branch of that name. Its local `main` is upstream's, and it has a `laptop` remote. The Studio builds the app in the plain clone `~/.agents/worktrees/herdr-gpui/studio-app`, detached at the commit the MacBook runs. The app keeps ssh connections to each remote daemon: one `herdr remote-client-bridge` per window plus helper shells. After a reboot the first bridge starts that Mac's daemon, detached in its own session with its standard streams on `/dev/null`, so the daemon outlives the app and the ssh session that started it. Updating a remote daemon means copying a new binary there and restarting it, which Oscar does.
 
 `device_order` in the local app config lists the Studio first, then this Mac, the Mini and the dev box, in the sidebar, the launcher's device prompt and the devices menu.
 
@@ -54,10 +54,37 @@ The fork is public. A commit never contains the signing keychain or its password
 | `~/.local/state/herdr/gpui/local-<hash>.json` | sidebar chrome: width, split, folded sections, tabs view | only when Oscar asks |
 | `~/.local/state/herdr/gpui/browser-tabs.json`, `editor-groups.json` | the app's browser tabs and editor groups | no |
 | `~/.local/state/herdr/gpui/logs/herdr-gpui.jsonl` | the app's log | no |
+| `~/.local/state/herdr/gpui/activity.sqlite` | what Oscar did in the app on this Mac, see the next section | no |
 | `~/.local/bin/herdr-launch` | the launcher script the ctrl-cmd chords run, read on every press. studio-hub copies the Studio's version to the other Macs | yes, on the Studio |
 | `~/Library/Keychains/herdr-local-signing.keychain-db` and `.password` | this Mac's signing identity, created by the first `just bundle` | never, never in git |
 
 The launcher chords are `[[launchers]]` entries in the local app config: ctrl-cmd with 2, 3, 4 for claude, q, w, e for codex and a, s, d for kimi, in tools, fedi and worksteps. A press asks for a device, then runs the script through `sh -c` with `HERDR_LAUNCH_DEVICE`, `HERDR_LAUNCH_DEVICE_LABEL`, `HERDR_LAUNCH_HOST` for a remote device, `HERDR_ACTIVE_WORKSPACE_ID` and `HERDR_SOCKET_PATH` pointing at the JSON API socket. The script creates a tab in the named space, asks the app to show it with `/Applications/Herdr.app/Contents/MacOS/Herdr workspace focus <space id> [--tab TAB] [--device ENDPOINT]`, waits for the shell prompt and types the command. Chords 5 and 6 stay daemon key commands in `config.toml`.
+
+## What Oscar did in the app
+
+The app records what the person at the Mac does in it. Read that record before asking Oscar what he did, and when he reports a problem:
+
+```sh
+app-diagnostics activity --app herdr-gpui --since 2d    # one line per event, oldest first
+app-diagnostics failures --app herdr-gpui --since 2d    # the errors the app showed him
+python3 .agents/diagnostics.py activity --mac oz-mbp    # one Mac, as JSON, with x and y of each press
+```
+
+Each Mac keeps its own record. The command asks all three, over ssh for the other two, and its last line names each Mac whose record is missing from the answer. A MacBook that sleeps is one of them, so ask again when it is awake. The Mini has no app and so no record. The query only reads.
+
+| kind | what it says |
+| --- | --- |
+| `start`, `quit` | the app opened or quit. `release` on every event is the published version, or `dev` and the time the executable was made. `sessionId` is one run of the app |
+| `command` | the command by its name in `[keybindings]`, and `via`: `shortcut`, `menu bar`, `palette` or `click`. `ignored` means that an open menu stopped it. `launcher` has its place in `[[launchers]]` as `number`, `custom_command` is a daemon key command, and `go_to` and `open_project` are palette choices |
+| `click` | a press in any window: `region`, the control's name where the code gives one as `label`, the menu or dialog as `page`, `x` and `y` in points, and the window's size as `view` |
+| `window` | a window was `opened`, `shown`, `hidden`, `focused`, `left` or `closed` |
+| `error` | an error in the status bar, a brief message or a dialog, by the fixed words it begins with. Its variable part is never kept. Dialogs with an error line of their own, such as the palette, are not covered |
+
+Every event holds names written in the source and numbers only. There is no terminal output, typed or pasted text, search, page address, workspace name or tab name to find in it. Presses inside a web page, such as a browser tab or the Jarvis panel, belong to that page and are not here. Choices made with the arrow keys and Return in a menu are not here either.
+
+`route` is the window, such as `main 2`, numbered in the order they opened. What a person did is kept for 30 days, at most 100,000 events. Fixtures and test modes record nothing. A test copy of the app with its own `XDG_STATE_HOME` keeps a record of its own there.
+
+New code records itself when it runs a command or adds a `.capture_any_mouse_down(crate::activity::control("name"))` to a control. The name is a literal. `crates/herdr-gpui/src/activity.rs` has the rest, and an error message whose beginning is new is added to `ERRORS` there.
 
 ## What a change needs
 
