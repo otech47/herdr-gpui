@@ -65,8 +65,8 @@ The launcher chords are `[[launchers]]` entries in the local app config: ctrl-cm
 The app records what the person at the Mac does in it. Read that record before asking Oscar what he did, and when he reports a problem:
 
 ```sh
-app-diagnostics activity --app herdr-gpui --since 2d    # one line per event, oldest first
-app-diagnostics failures --app herdr-gpui --since 2d    # the errors the app showed him
+scribe activity --app herdr-gpui --since 2d    # one line per event, oldest first
+scribe failures --app herdr-gpui --since 2d    # the errors the app showed him
 python3 .agents/diagnostics.py activity --mac oz-mbp    # one Mac, as JSON, with x and y of each press
 ```
 

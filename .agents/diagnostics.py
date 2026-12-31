@@ -4,7 +4,7 @@
 usage: python3 .agents/diagnostics.py COMMAND [ID] [--limit N] [--since MS] [--mac NAME [--after CURSOR]]
 commands: activity, recent, failures, session ID, request ID, action ID, trace ID, job ID, health, doctor
 
-`app-diagnostics activity --app herdr-gpui --since 2d` runs this and prints one line per event. It asks this Mac and
+`scribe activity --app herdr-gpui --since 2d` runs this and prints one line per event. It asks this Mac and
 the others over ssh, puts their events in one order, and names in `note` each Mac whose record is not in the answer.
 For a Mac that does not answer, the Studio reads the copy that studio-hub took while that Mac was last awake.
 It only reads: on another Mac it runs this same file from standard input and leaves nothing there.
